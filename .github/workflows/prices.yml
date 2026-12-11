@@ -26,7 +26,7 @@ jobs:
         with:
           node-version: 24
       - name: Test
-        run: node --test scripts/build.test.mjs scripts/pokemonJa.test.mjs scripts/pokemonImages.test.mjs scripts/releaseDates.test.mjs scripts/tcgdexPrices.test.mjs scripts/cardmarketExtras.test.mjs scripts/cardmarketMatch.test.mjs
+        run: node --test scripts/build.test.mjs scripts/pokemonJa.test.mjs scripts/pokemonImages.test.mjs scripts/releaseDates.test.mjs scripts/tcgdexPrices.test.mjs scripts/cardmarketExtras.test.mjs scripts/cardmarketMatch.test.mjs scripts/onepieceImages.test.mjs
       # The price files live on the "data" branch, one commit replaced at every run (only the latest prices are kept:
       # committing ~6 MB of them on main 2-4 times a day made the repository grow ~40 MB in 9 days). The build reads
       # yesterday's files (kept when a source fails), so they come back first.

@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { buildJapanese, downloadJapanese } from './pokemonJa.mjs';
 import { downloadEnglish, matchEnglishImages } from './pokemonImages.mjs';
 import { buildReleaseDates, downloadReleaseSources } from './releaseDates.mjs';
+import { downloadOnePieceGroups, matchOnePieceImages } from './onepieceImages.mjs';
 import { cloneTcgdex, priceCards, readDataFolder, tcgplayerVersions, versionsOfCode, withVersions } from './tcgdexPrices.mjs';
 import { checkJapanese, matchProducts } from './cardmarketMatch.mjs';
 import { expansionLabels, onePieceExtras, pokemonExtras } from './cardmarketExtras.mjs';
@@ -370,6 +371,17 @@ async function main() {
   if (optcgError || kept.size) keptPart('One Piece reprints', optcgError ?? `OPTCG didn't give: ${[...kept].join(', ')}`);
   else done('One Piece reprints', { versions: report.matched, sets: report.sets, unmatchedCodes: report.unmatched.length });
   console.log(`Reprints: ${report.matched} versions matched in ${report.sets} sets; ${report.unmatched.length} codes left unmatched; kept from yesterday: ${[...kept].join(', ') || 'none'}; sets without a Cardmarket expansion: ${report.noExpansion.join(', ') || 'none'}.`);
+  // OPTCG gives Manga / SP / Super Alternate Art versions the normal card's picture: they take TCGplayer's. Without
+  // today's OPTCG sets or TCGplayer, yesterday's file stays.
+  try {
+    if (optcgError || kept.size) throw new Error('OPTCG sets incomplete today');
+    const images = matchOnePieceImages(available, await downloadOnePieceGroups());
+    await writeFile(join(OUT, 'onepiece-images.json'), JSON.stringify({ updated, base: 'https://tcgplayer-cdn.tcgplayer.com/product/', images }));
+    done('One Piece pictures', { fixed: Object.keys(images).length });
+    console.log(`One Piece pictures: ${Object.keys(images).length} versions take TCGplayer's picture.`);
+  } catch (err) {
+    keptPart('One Piece pictures', err);
+  }
   const sealed = [
     ...buildSealed('pokemon', pkSealed.products, pkGuide.priceGuides),
     ...buildSealed('onepiece', opSealed.products, opGuide.priceGuides),
