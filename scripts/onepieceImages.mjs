@@ -5,12 +5,12 @@ import { getJson, pool, squash } from './pokemonJa.mjs';
 
 const ext = (p) => Object.fromEntries((p.extendedData ?? []).map((e) => [e.name, e.value]));
 const fileOf = (url) => String(url).split('/').pop();
-const hasLabel = (name) => [...String(name).matchAll(/\(([^)]+)\)/g)].some((m) => !/^\d+$/.test(m[1]));
+const labels = (name) => [...String(name).matchAll(/\(([^)]+)\)/g)].filter((m) => !/^\d+$/.test(m[1])).length;
 
 /**
  * optcgSets: { setId → OPTCG cards (or null) }; groups: TCGplayer groups with their products.
- * A version is wrong when it carries a name label ("(Manga)") but shares its picture code, with no `_pN` suffix, with
- * another version of its set: that code is the normal card's. Its picture is the TCGplayer product with the same card
+ * A version is wrong when it carries more name labels ("(Manga)") than the other versions of its set that share its
+ * picture code, with no `_pN` suffix: that code is the normal card's. Its picture is the TCGplayer product with the same card
  * number and name, when there is exactly one.
  * Returns { "<OPTCG picture file name>": TCGplayer productId }.
  */
@@ -26,9 +26,13 @@ export function matchOnePieceImages(optcgSets, groups) {
   for (const list of Object.values(optcgSets)) {
     if (!Array.isArray(list)) continue;
     const count = new Map();
-    for (const c of list) count.set(c.card_image_id, (count.get(c.card_image_id) ?? 0) + 1);
+    const fewest = new Map(); // the normal card has the fewest labels of its picture code ("Bon Kurei(Bentham)" has one of its own)
     for (const c of list) {
-      if (!c?.card_image || count.get(c.card_image_id) < 2 || /_p\d+$/i.test(c.card_image_id) || !hasLabel(c.card_name)) continue;
+      count.set(c.card_image_id, (count.get(c.card_image_id) ?? 0) + 1);
+      fewest.set(c.card_image_id, Math.min(fewest.get(c.card_image_id) ?? Infinity, labels(c.card_name)));
+    }
+    for (const c of list) {
+      if (!c?.card_image || count.get(c.card_image_id) < 2 || /_p\d+$/i.test(c.card_image_id) || labels(c.card_name) <= fewest.get(c.card_image_id)) continue;
       const found = products.get(`${c.card_set_id}|${squash(c.card_name)}`);
       if (found?.length === 1) images[fileOf(c.card_image)] = found[0];
     }

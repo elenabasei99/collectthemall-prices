@@ -23,3 +23,9 @@ test('no match, or two TCGplayer products with the same name, keeps OPTCG\'s pic
   const twice = [{ products: [product(1, 'Gunko (SP)', 'OP18-084'), product(2, 'Gunko (SP)', 'OP18-084')] }];
   assert.deepEqual(matchOnePieceImages(sets, twice), {});
 });
+
+test('a label that is part of the name does not make the normal card a fix', () => {
+  const sets = { 'OP-18': [card('OP18-049', 'Bon Kurei(Bentham)', 'a.jpg', 'OP18-049'), card('OP18-049', 'Bon Kurei(Bentham) (TR)', 'b.jpg', 'OP18-049')] };
+  const groups = [{ products: [product(1, 'Bon Kurei(Bentham)', 'OP18-049'), product(2, 'Bon Kurei(Bentham) (TR)', 'OP18-049')] }];
+  assert.deepEqual(matchOnePieceImages(sets, groups), { 'b.jpg': 2 });
+});
