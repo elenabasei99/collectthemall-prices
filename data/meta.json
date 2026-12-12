@@ -1,0 +1,68 @@
+{
+  "updated": "2026-12-12T02:44:42+0100",
+  "built": "2026-12-12T16:53:28.058Z",
+  "onepieceCards": 3018,
+  "reprintVersions": 904,
+  "sealedProducts": 4043,
+  "allPartsUpdated": true,
+  "parts": {
+    "One Piece reprints": {
+      "ok": true,
+      "versions": 1533,
+      "sets": 60,
+      "unmatchedCodes": 17
+    },
+    "One Piece pictures": {
+      "ok": true,
+      "fixed": 33
+    },
+    "One Piece special versions": {
+      "ok": true,
+      "versions": 4137,
+      "codes": 2224
+    },
+    "Japanese Pokémon catalogue": {
+      "ok": true,
+      "cards": 28258,
+      "cardmarket": 23241,
+      "tcgplayerOnly": 3763
+    },
+    "English pictures": {
+      "ok": true,
+      "found": 1580,
+      "missing": 1788
+    },
+    "Pokémon prices (en)": {
+      "ok": true,
+      "cards": 21529,
+      "productsAdded": 718,
+      "productsChanged": 1074,
+      "productsRemoved": 50
+    },
+    "Pokémon prices (asia)": {
+      "ok": true,
+      "cards": 13589,
+      "productsAdded": 18,
+      "productsChanged": 173,
+      "productsRemoved": 0
+    },
+    "Pokémon cards on Cardmarket only": {
+      "ok": true,
+      "cards": 23685
+    },
+    "Release days": {
+      "ok": true,
+      "pokemon": 221,
+      "japanese": 419,
+      "onepiece": 70
+    },
+    "Cardmarket price guide (One Piece)": {
+      "ok": true,
+      "of": "2026-12-12T02:44:42+0100"
+    },
+    "Cardmarket price guide (Pokémon)": {
+      "ok": true,
+      "of": "2026-12-12T02:44:37+0100"
+    }
+  }
+}
