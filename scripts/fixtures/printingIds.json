@@ -1,0 +1,236 @@
+{
+ "_help": "Shared with the price repository (scripts/fixtures/printingIds.json): OPTCG records and the printing id both repositories must make from each. Regenerate only from scripts/printings.mjs and copy to both.",
+ "records": [
+  {
+   "card_name": "Roronoa Zoro (001)",
+   "card_set_id": "OP01-001",
+   "card_image_id": "OP01-001",
+   "set_id": "OP-01",
+   "pid": "op1:OP-01:OP01-001"
+  },
+  {
+   "card_name": "Roronoa Zoro (001) (Parallel)",
+   "card_set_id": "OP01-001",
+   "card_image_id": "OP01-001_p1",
+   "set_id": "OP-01",
+   "pid": "op1:OP-01:OP01-001_p1:parallel"
+  },
+  {
+   "card_name": "Shanks",
+   "card_set_id": "OP01-120",
+   "card_image_id": "OP01-120",
+   "set_id": "OP-01",
+   "pid": "op1:OP-01:OP01-120"
+  },
+  {
+   "card_name": "Shanks (Parallel)",
+   "card_set_id": "OP01-120",
+   "card_image_id": "OP01-120_p1",
+   "set_id": "OP-01",
+   "pid": "op1:OP-01:OP01-120_p1:parallel"
+  },
+  {
+   "card_name": "Shanks (Parallel) (Manga) (Alternate Art)",
+   "card_set_id": "OP01-120",
+   "card_image_id": "OP01-120_p2",
+   "set_id": "OP-01",
+   "pid": "op1:OP-01:OP01-120_p2:parallel-manga-alternate-art"
+  },
+  {
+   "card_name": "Gum-Gum Red Roc (Jolly Roger Foil)",
+   "card_set_id": "OP04-056",
+   "card_image_id": "OP04-056_p2",
+   "set_id": "PRB-01",
+   "pid": "op1:PRB-01:OP04-056_p2:jolly-roger-foil"
+  },
+  {
+   "card_name": "Gum-Gum Red Roc (Alternate Art)",
+   "card_set_id": "OP04-056",
+   "card_image_id": "OP04-056_p2",
+   "set_id": "PRB-01",
+   "pid": "op1:PRB-01:OP04-056_p2:alternate-art"
+  },
+  {
+   "card_name": "Shanks (Manga)",
+   "card_set_id": "OP01-120",
+   "card_image_id": "OP01-120_r2",
+   "set_id": "PRB-01",
+   "pid": "op1:PRB-01:OP01-120_r2:manga"
+  },
+  {
+   "card_name": "Rebecca (SP)",
+   "card_set_id": "OP05-091",
+   "card_image_id": "OP05-091_p1",
+   "set_id": "PRB-02",
+   "pid": "op1:PRB-02:OP05-091_p1:sp"
+  },
+  {
+   "card_name": "Rebecca (Alternate Art)",
+   "card_set_id": "OP05-091",
+   "card_image_id": "OP05-091_p1",
+   "set_id": "OP-05",
+   "pid": "op1:OP-05:OP05-091_p1:alternate-art"
+  },
+  {
+   "card_name": "Alvida",
+   "card_set_id": "ST25-001",
+   "card_image_id": "ST25-001",
+   "set_id": "ST-25",
+   "pid": "op1:ST-25:ST25-001"
+  },
+  {
+   "card_name": "Alvida",
+   "card_set_id": "ST25-001",
+   "card_image_id": "ST25-001",
+   "set_id": "ST-25",
+   "pid": "op1:ST-25:ST25-001"
+  },
+  {
+   "card_name": "Gecko Moria - OP14-080",
+   "card_set_id": "OP14-080",
+   "card_image_id": "OP14-080",
+   "set_id": "OP14-EB04",
+   "pid": "op1:OP14-EB04:OP14-080"
+  },
+  {
+   "card_name": "Gecko Moria - OP14-080",
+   "card_set_id": "OP14-080",
+   "card_image_id": "OP14-080",
+   "set_id": "OP14-EB04",
+   "pid": "op1:OP14-EB04:OP14-080"
+  },
+  {
+   "card_name": "Shirahoshi",
+   "card_set_id": "EB05-014",
+   "card_image_id": "EB05-014",
+   "set_id": "EB-05",
+   "pid": "op1:EB-05:EB05-014"
+  },
+  {
+   "card_name": "Shirahoshi (Super Rare Alternate Art)",
+   "card_set_id": "EB05-014",
+   "card_image_id": "EB05-014",
+   "set_id": "EB-05",
+   "pid": "op1:EB-05:EB05-014:super-rare-alternate-art"
+  },
+  {
+   "card_name": "Saint Shamrock (Alternate Art)",
+   "card_set_id": "OP18-119",
+   "card_image_id": "OP18-119_p1",
+   "set_id": "OP-18",
+   "pid": "op1:OP-18:OP18-119_p1:alternate-art"
+  },
+  {
+   "card_name": "Saint Shamrock (Alternate Art) (Gold)",
+   "card_set_id": "OP18-119",
+   "card_image_id": "OP18-119_p1",
+   "set_id": "OP-18",
+   "pid": "op1:OP-18:OP18-119_p1:alternate-art-gold"
+  },
+  {
+   "card_name": "St. Shepherd Ju Peter",
+   "card_set_id": "OP13-084",
+   "card_image_id": "OP13-084",
+   "set_id": "OP-13",
+   "pid": "op1:OP-13:OP13-084"
+  },
+  {
+   "card_name": "St. Shepherd Ju Peter (Parallel)",
+   "card_set_id": "OP13-084",
+   "card_image_id": "OP13-084",
+   "set_id": "OP-13",
+   "pid": "op1:OP-13:OP13-084:parallel"
+  },
+  {
+   "card_name": "Kalifa (081) (Alternate Art)",
+   "card_set_id": "OP03-081",
+   "card_image_id": "OP03-081_p1",
+   "set_id": "OP-03",
+   "pid": "op1:OP-03:OP03-081_p1:alternate-art"
+  },
+  {
+   "card_name": "Kalifa (Dash Pack)",
+   "card_set_id": "OP03-081",
+   "card_image_id": "OP03-081_p1",
+   "set_id": "OP-04",
+   "pid": "op1:OP-04:OP03-081_p1:dash-pack"
+  },
+  {
+   "card_name": "Gum-Gum Lightning (Reprint)",
+   "card_set_id": "OP09-077",
+   "card_image_id": "OP09-077_r1",
+   "set_id": "ST-26",
+   "pid": "op1:ST-26:OP09-077_r1:reprint"
+  },
+  {
+   "card_name": "Gum-Gum Lightning",
+   "card_set_id": "OP09-077",
+   "card_image_id": "OP09-077",
+   "set_id": "OP-09",
+   "pid": "op1:OP-09:OP09-077"
+  },
+  {
+   "card_name": "Gum-Gum Lightning (Reprint)",
+   "card_set_id": "OP09-077",
+   "card_image_id": "OP09-077_r2",
+   "set_id": "PRB-02",
+   "pid": "op1:PRB-02:OP09-077_r2:reprint"
+  },
+  {
+   "card_name": "Monkey.D.Luffy (Super Pre-Release) [Winner]",
+   "card_set_id": "P-001",
+   "card_image_id": "P-001_pr2",
+   "set_id": "P",
+   "pid": "op1:PROMO:P-001_pr2:super-pre-release-winner"
+  },
+  {
+   "card_name": "Monkey.D.Luffy (Store Championship Trophy Card)",
+   "card_set_id": "P-001",
+   "card_image_id": "P-001_pr4",
+   "set_id": "P",
+   "pid": "op1:PROMO:P-001_pr4:store-championship-trophy-card"
+  },
+  {
+   "card_name": "Monkey.D.Luffy (Alternate Art)",
+   "card_set_id": "P-001",
+   "card_image_id": "P-001_pr12",
+   "set_id": "P",
+   "pid": "op1:PROMO:P-001_pr12:alternate-art"
+  },
+  {
+   "card_name": "Monkey.D.Luffy (001) (Offline Regional 2024 Vol. 2) [Winner]",
+   "card_set_id": "P-001",
+   "card_image_id": "P-001",
+   "set_id": "P",
+   "pid": "op1:PROMO:P-001:offline-regional-2024-vol-2-winner"
+  },
+  {
+   "card_name": "Gum-Gum Lightning (Premium Card Collection -Best Selection Vol. 4-)",
+   "card_set_id": "OP09-077",
+   "card_image_id": "OP09-077",
+   "set_id": "OP09",
+   "pid": "op1:PROMO:OP09-077:premium-card-collection-best-selection-vol-4"
+  },
+  {
+   "card_name": "Shanks (Championship 2023) [Serial Number]",
+   "card_set_id": "OP01-120",
+   "card_image_id": "OP01-120",
+   "set_id": "OP01",
+   "pid": "op1:PROMO:OP01-120:championship-2023-serial-number"
+  },
+  {
+   "card_name": "Yamato (Serial Numbered)",
+   "card_set_id": "EB02-006",
+   "card_image_id": "EB02-006",
+   "set_id": "EB02",
+   "pid": "op1:PROMO:EB02-006:serial-numbered"
+  },
+  {
+   "card_name": "Nami (2025 New Year Event Winner)",
+   "card_set_id": "ST01-007",
+   "card_image_id": "ST01-007",
+   "set_id": "ST01",
+   "pid": "op1:PROMO:ST01-007:2025-new-year-event-winner"
+  }
+ ]
+}

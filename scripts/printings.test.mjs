@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { indexOnePiece } from './build.mjs';
@@ -376,4 +377,12 @@ test('contradicting estimated links are flagged, and not one of them is changed'
   assert.ok(day2.report.contradictions.every((c) => c.lang === 'en'));
   // confirmed links are never flagged, and cheap cards are too noisy to flag
   assert.deepEqual(contradictions({ a: { img: 'X-001', cat: 'standard', usd: 0.2, en: { p: 1, q: 'estimated' } }, b: { img: 'X-001_p1', cat: 'alternate', usd: 0.4, en: { p: 2, q: 'estimated' } } }, (id) => ({ 1: 0.4, 2: 0.2 })[id]), []);
+});
+
+test('the ids are the ones the app makes (shared golden list, also checked by the app repository)', () => {
+  const { records } = JSON.parse(readFileSync(new URL('./fixtures/printingIds.json', import.meta.url), 'utf8'));
+  assert.ok(records.length >= 30);
+  for (const r of records) assert.equal(pidOf(r, !r.set_id.includes('-')), r.pid, r.card_name);
+  // and the app's rule for a promo (a set id with no hyphen) is the same as the list it came from
+  assert.ok(records.some((r) => r.pid.startsWith('op1:PROMO:')) && records.some((r) => !r.pid.startsWith('op1:PROMO:')));
 });
