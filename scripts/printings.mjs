@@ -120,11 +120,52 @@ export function rankPair(printings, products, eurOf) {
   return ps.map((x, i) => [x.p, qs[i].id]);
 }
 
+export const HISTORY_VERSION = 1;
+/** Below this (EUR or USD) prices are too noisy to call two sources contradictory. */
+const MIN_EVIDENCE = 0.5;
+
 const validLink = (m) => !!m && Number.isInteger(m.p) && ['confirmed', 'estimated'].includes(m.q) && typeof m.since === 'string';
 
 /** A previous file is usable only in its own format. */
 export function readablePrevious(json) {
   return json && json.version === PRINTINGS_VERSION && json.printings && typeof json.printings === 'object' ? json : null;
+}
+
+/** The permanent ledger is usable only in its own format. */
+export function readableHistory(json) {
+  return json && json.version === HISTORY_VERSION && json.links && typeof json.links === 'object' && !Array.isArray(json.links) ? json : null;
+}
+
+/**
+ * Estimated links that today's evidence disagrees with: reported, never changed. Two kinds:
+ * - ratio: the EUR/USD ratio of the pair is more than RANK_RATIO times away from the median ratio of confirmed links;
+ * - order: two printings of one code (same language) whose USD prices are clearly ordered one way and whose frozen
+ *   products' EUR prices the other way (the pairing may have been right when made and the products renumbered since).
+ */
+export function contradictions(printings, eurOf) {
+  const links = [];
+  for (const pid of Object.keys(printings).sort()) {
+    const r = printings[pid];
+    if (r.gone || r.collision || !(r.usd >= MIN_EVIDENCE)) continue;
+    for (const l of LANGS) if (r[l] && !r[l].lost) { const eur = eurOf(r[l].p); if (eur >= MIN_EVIDENCE) links.push({ pid, l, q: r[l].q, p: r[l].p, usd: r.usd, eur, code: r.img.split('_')[0], cat: r.cat }); }
+  }
+  const sure = links.filter((x) => x.q === 'confirmed').map((x) => x.eur / x.usd).sort((a, b) => a - b);
+  const median = sure.length ? sure[Math.floor(sure.length / 2)] : null;
+  const out = [];
+  if (median) for (const x of links) {
+    if (x.q !== 'estimated') continue;
+    const ratio = x.eur / x.usd / median;
+    if (ratio > RANK_RATIO || ratio < 1 / RANK_RATIO) out.push({ kind: 'ratio', lang: x.l, pid: x.pid, product: x.p, usd: x.usd, eur: x.eur, off: Math.round((ratio > 1 ? ratio : 1 / ratio) * 10) / 10 });
+  }
+  const byCode = new Map();
+  for (const x of links) (byCode.get(`${x.l}|${x.code}`) ?? byCode.set(`${x.l}|${x.code}`, []).get(`${x.l}|${x.code}`)).push(x);
+  for (const group of byCode.values()) for (let i = 0; i < group.length; i++) for (let j = i + 1; j < group.length; j++) {
+    const a = group[i], b = group[j];
+    if (a.cat === 'promo' || b.cat === 'promo' || (a.q !== 'estimated' && b.q !== 'estimated')) continue;
+    const [lo, hi] = a.usd <= b.usd ? [a, b] : [b, a];
+    if (hi.usd / lo.usd >= RANK_SEPARATION && lo.eur / hi.eur >= RANK_SEPARATION) out.push({ kind: 'order', lang: a.l, pids: [lo.pid, hi.pid], products: [lo.p, hi.p], usd: [lo.usd, hi.usd], eur: [lo.eur, hi.eur] });
+  }
+  return out.sort((a, b) => a.kind.localeCompare(b.kind) || (a.pid ?? a.pids[0]).localeCompare(b.pid ?? b.pids[0]) || a.lang.localeCompare(b.lang));
 }
 
 /**
@@ -136,15 +177,18 @@ export function readablePrevious(json) {
  * @param previous  yesterday's file (readablePrevious) or null: the memory of frozen links, first-seen days, missing records
  * @param pins      { pid: { en?: idProduct, ja?: idProduct, note, verified } }, checked by hand
  * @param aliases   { oldPid: newPid }, reviewed by hand (renames, renumbering)
+ * @param history   the permanent ledger (readableHistory) or null: every link and alias ever made, kept whatever the retention above
  * @param priority  [pid] the owner cares about first (owned, wishlisted): orders the unmatched report
  * @param deps      { priceRow, steadyValue } from build.mjs
  * @param today     'YYYY-MM-DD'
  */
-export function buildPrintings({ catalog, lookups, products, guide, previous = null, pins = {}, aliases = {}, priority = [], deps, today, updated }) {
+export function buildPrintings({ catalog, lookups, products, guide, previous = null, history = null, pins = {}, aliases: reviewedAliases = {}, priority = [], deps, today, updated }) {
   const prev = previous?.printings ?? {};
   const eurOf = (id) => deps.steadyValue(guide.get(id));
   const rowOf = (id) => deps.priceRow(guide.get(id));
-  const report = { new: [], frozenKept: 0, expired: [], lost: [], gone: [], dropped: [], conflicts: [], orphanPins: [], orphanAliases: [], renameCandidates: [], inherited: [], unmatched: [], merged: catalog.problems.merged, collisions: catalog.problems.collisions };
+  // aliases ever written stay valid, today's reviewed file winning when it says something else
+  const aliases = { ...(history?.aliases ?? {}), ...reviewedAliases };
+  const report = { new: [], frozenKept: 0, expired: [], lost: [], gone: [], dropped: [], conflicts: [], orphanPins: [], orphanAliases: [], renameCandidates: [], inherited: [], unmatched: [], merged: catalog.problems.merged, collisions: catalog.problems.collisions, restored: [], contradictions: [] };
 
   // aliases (old → new): chains followed, cycles and dead targets reported
   const aliasTo = new Map();
@@ -234,6 +278,16 @@ export function buildPrintings({ catalog, lookups, products, guide, previous = n
     if (near.length) report.renameCandidates.push({ was: pid, maybe: near.map((n) => n.pid) });
   }
 
+  // --- a printing that comes back (or was never linked here) takes its old product again, if that is still free and the same card
+  for (const l of LANGS) for (const pid of [...out.keys()].sort()) {
+    const rec = out.get(pid);
+    if (rec.links[l] || rec.collision || rec.gone) continue;
+    const past = (history?.links?.[pid]?.[l] ?? []).filter((e) => !claimed[l].has(e.p) && products.get(e.p) === catalog.printings.get(pid)?.code).sort((a, b) => b.since.localeCompare(a.since) || a.p - b.p)[0];
+    if (!past) continue;
+    rec.links[l] = { p: past.p, q: 'estimated', m: 'restored', since: today };
+    claimed[l].set(past.p, pid); report.restored.push(`${pid} ${l} ${past.p}`);
+  }
+
   // --- new links, scope by scope (own set / reprinting set / promo family), per language, from what is left over
   const scopes = new Map();
   const scopeOf = (p) => (p.category === 'promo' ? `promo|${p.code}` : p.category === 'reprint' ? `rep|${p.setKey}|${p.code}` : `own|${p.code}`);
@@ -293,11 +347,38 @@ export function buildPrintings({ catalog, lookups, products, guide, previous = n
     }
   }
   report.unmatched.sort((a, b) => (b.priority ? 1 : 0) - (a.priority ? 1 : 0) || (b.usd ?? 0) - (a.usd ?? 0) || a.pid.localeCompare(b.pid) || a.lang.localeCompare(b.lang));
+  report.contradictions = contradictions(printings, eurOf);
+  const ledger = nextHistory({ history, printings, retired: report.dropped.map((pid) => ({ pid, ...(({ en, ja, ...b }) => b)(prev[pid]) })), aliases: { ...aliases }, today, updated });
   const file = {
     version: PRINTINGS_VERSION, updated,
     columns: { link: '{p: idProduct, q: confirmed|estimated, m: pin|sole|rank, since, r: [trend, avg30, low, avg7, avg1] in EUR}', usd: "OPTCG's market price in USD: a reference, never a valuation" },
     aliases: Object.fromEntries([...aliasTo].filter(([, to]) => out.has(to))),
     printings,
   };
-  return { file, report: { counts, ...report } };
+  return { file, history: ledger, report: { counts, ...report } };
+}
+
+/**
+ * The permanent ledger. Append-only: a link is identified by (pid, language, product); it is opened the first day it is
+ * seen and closed (`end`, `why`) the day it stops being today's link, and nothing is ever deleted: not when the printing
+ * leaves the catalogue (kept in `retired`), not when the link is freed, not when a rename makes its pid an alias.
+ */
+export function nextHistory({ history, printings, retired, aliases, today, updated }) {
+  const links = JSON.parse(JSON.stringify(history?.links ?? {}));
+  for (const [pid, r] of Object.entries(printings)) for (const l of LANGS) {
+    if (!r[l]) continue;
+    const list = ((links[pid] ??= {})[l] ??= []);
+    const open = list.find((e) => e.p === r[l].p);
+    if (open) { open.q = r[l].q; open.m = r[l].m; if (open.end) { delete open.end; delete open.why; open.back = today; } }
+    else list.push({ p: r[l].p, q: r[l].q, m: r[l].m, since: r[l].since });
+  }
+  for (const pid of Object.keys(links)) for (const l of LANGS) for (const e of links[pid][l] ?? []) {
+    if (e.end || printings[pid]?.[l]?.p === e.p) continue;
+    e.end = today;
+    e.why = !printings[pid] ? (aliases[pid] ? 'renamed' : 'printing left the catalogue') : !printings[pid][l] ? 'link freed' : 'replaced';
+  }
+  const gone = { ...(history?.retired ?? {}) };
+  for (const { pid, ...b } of retired) gone[pid] = { ...b, retired: today };
+  const sortKeys = (o) => Object.fromEntries(Object.keys(o).sort().map((k) => [k, o[k]]));
+  return { version: HISTORY_VERSION, updated, aliases: sortKeys({ ...(history?.aliases ?? {}), ...aliases }), links: sortKeys(links), retired: sortKeys(gone) };
 }

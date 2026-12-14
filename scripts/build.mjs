@@ -10,7 +10,7 @@ import { downloadOnePieceGroups, matchOnePieceImages } from './onepieceImages.mj
 import { cloneTcgdex, priceCards, readDataFolder, tcgplayerVersions, versionsOfCode, withVersions } from './tcgdexPrices.mjs';
 import { checkJapanese, matchProducts } from './cardmarketMatch.mjs';
 import { expansionLabels, onePieceExtras, pokemonExtras } from './cardmarketExtras.mjs';
-import { buildPrintings, catalogue, productCodes, productLookups, readablePrevious } from './printings.mjs';
+import { buildPrintings, catalogue, productCodes, productLookups, readableHistory, readablePrevious } from './printings.mjs';
 import { tmpdir } from 'node:os';
 
 const CM = 'https://downloads.s3.cardmarket.com/productCatalog';
@@ -412,26 +412,31 @@ async function main() {
   // If OPTCG can't be read, yesterday's links stay and only their prices are refreshed; with nothing to keep, nothing is written.
   try {
     const read = async (name) => JSON.parse(await readFile(new URL(`./${name}`, import.meta.url), 'utf8'));
-    let before = null, unreadable = false;
-    try { before = JSON.parse(await readFile(join(OUT, 'onepiece-printings.json'), 'utf8')); } catch (err) { unreadable = err.code !== 'ENOENT'; }
-    const previousPrintings = readablePrevious(before);
-    if (before && !previousPrintings) unreadable = true;
-    if (unreadable) throw new Error("yesterday's printings file can't be read: not replaced");
+    // yesterday's file and the permanent ledger: if either exists and can't be read, nothing is replaced
+    const readOld = async (name, usable) => {
+      let json = null;
+      try { json = JSON.parse(await readFile(join(OUT, name), 'utf8')); } catch (err) { if (err.code !== 'ENOENT') throw new Error(`${name} can't be read: not replaced`); return null; }
+      if (!usable(json)) throw new Error(`${name} is in another format: not replaced`);
+      return json;
+    };
+    const previousPrintings = await readOld('onepiece-printings.json', readablePrevious);
+    const previousHistory = await readOld('onepiece-printings-history.json', readableHistory);
     let promos = null, promosError = null;
     try { promos = await loadPromos(); } catch (err) { promosError = err; }
     if (optcgError && !previousPrintings) throw optcgError;
     const catalog = catalogue({ sets: optcgError ? {} : available, promos, reviews: await read('printingReviews.json') });
-    const { file, report: printingsReport } = buildPrintings({
-      catalog, lookups: productLookups(index), products: productCodes(opSingles.products), guide: guidePrice, previous: previousPrintings,
+    const { file, history, report: printingsReport } = buildPrintings({
+      catalog, lookups: productLookups(index), products: productCodes(opSingles.products), guide: guidePrice, previous: previousPrintings, history: previousHistory,
       pins: (await read('printingPins.json')).pins, aliases: (await read('printingAliases.json')).aliases, priority: (await read('printingPriority.json')).pids,
       deps: { priceRow, steadyValue }, today: new Date().toISOString().slice(0, 10), updated,
     });
     const text = JSON.stringify(file);
+    await writeFile(join(OUT, 'onepiece-printings-history.json'), JSON.stringify(history)); // first: a ledger that is ahead of the file is harmless
     await writeFile(join(OUT, 'onepiece-printings.json'), text);
     await writeFile(join(OUT, 'onepiece-printings-report.json'), JSON.stringify({ updated, ...printingsReport }));
     const unavailable = [optcgError && 'OPTCG sets', promosError && 'OPTCG promos'].filter(Boolean);
     if (unavailable.length) keptPart('One Piece printings', `${unavailable.join(' and ')} not read today: links kept, only prices refreshed (${(optcgError ?? promosError).message})`);
-    else done('One Piece printings', { printings: Object.keys(file.printings).length, coverage: printingsReport.counts, new: printingsReport.new.length, gone: printingsReport.gone.length, collisions: printingsReport.collisions.length, bytes: text.length });
+    else done('One Piece printings', { printings: Object.keys(file.printings).length, coverage: printingsReport.counts, new: printingsReport.new.length, gone: printingsReport.gone.length, contradictions: printingsReport.contradictions.length, restored: printingsReport.restored.length, collisions: printingsReport.collisions.length, bytes: text.length });
     console.log(`One Piece printings: ${Object.keys(file.printings).length}, ${text.length} bytes; coverage ${JSON.stringify(printingsReport.counts)}`);
   } catch (err) {
     keptPart('One Piece printings', err);

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { indexOnePiece } from './build.mjs';
-import { buildPrintings, catalogue, pidOf, productCodes, productLookups, readablePrevious, labelsOf, slugOf, KEEP_GONE_DAYS } from './printings.mjs';
+import { buildPrintings, catalogue, contradictions, pidOf, productCodes, productLookups, readableHistory, readablePrevious, labelsOf, slugOf, KEEP_GONE_DAYS } from './printings.mjs';
 
 // ---- fixtures
 const deps = { priceRow: (g) => (g ? [g.trend ?? null, g.avg30 ?? null, g.low ?? null, null, null] : [null, null, null, null, null]), steadyValue: (g) => g?.trend ?? null };
@@ -13,10 +13,10 @@ const NON = [
   { idExpansion: 9, name: 'Promo Pack (Non-English)' },
 ];
 
-function run({ singles, guide, sets, promos = [], previous = null, pins = {}, aliases = {}, reviews = {}, today = '2026-12-14', priority = [], nonsingles = NON }) {
+function run({ singles, guide, sets, promos = [], previous = null, history = null, pins = {}, aliases = {}, reviews = {}, today = '2026-12-14', priority = [], nonsingles = NON }) {
   const index = indexOnePiece(singles, nonsingles);
   const catalog = catalogue({ sets, promos, reviews });
-  return buildPrintings({ catalog, lookups: productLookups(index), products: productCodes(singles), guide: new Map(guide.map((g) => [g.idProduct, g])), previous, pins, aliases, priority, deps, today, updated: today });
+  return buildPrintings({ catalog, lookups: productLookups(index), products: productCodes(singles), guide: new Map(guide.map((g) => [g.idProduct, g])), previous, history, pins, aliases, priority, deps, today, updated: today });
 }
 const g = (idProduct, trend) => ({ idProduct, trend });
 
@@ -25,7 +25,7 @@ const BASE = () => ({
   singles: [single(10, 'OP01-001', 1), single(11, 'OP01-001', 2),
     single(20, 'OP01-120', 1), single(21, 'OP01-120', 1), single(22, 'OP01-120', 1), single(23, 'OP01-120', 2), single(24, 'OP01-120', 2), single(25, 'OP01-120', 2),
     single(40, 'P-001', 4), single(41, 'P-001', 4), single(42, 'P-001', 9)],
-  guide: [g(10, 1.5), g(11, 40), g(20, 4.5), g(21, 70), g(22, 1500), g(23, 3), g(24, 60), g(25, 1400), g(40, 3.6), g(41, 50), g(42, 8)],
+  guide: [g(10, 1.5), g(11, 1.8), g(20, 4.5), g(21, 70), g(22, 1500), g(23, 3), g(24, 60), g(25, 1400), g(40, 3.6), g(41, 50), g(42, 8)],
   sets: { 'OP-01': [opt('OP-01', 'OP01-001', 'OP01-001', 'Roronoa Zoro (001)', 1.5), opt('OP-01', 'OP01-120', 'OP01-120', 'Shanks', 4.56), opt('OP-01', 'OP01-120', 'OP01-120_p1', 'Shanks (Parallel)', 70.43), opt('OP-01', 'OP01-120', 'OP01-120_p2', 'Shanks (Parallel) (Manga) (Alternate Art)', 1532.8)] },
   promos: [opt('P', 'P-001', 'P-001_pr1', 'Luffy (Store Trophy)', 1525), opt('P', 'P-001', 'P-001_pr2', 'Luffy (Gift 2023)', 53), opt('P', 'P-001', 'P-001', 'Luffy [Winner]', 0)],
 });
@@ -308,4 +308,72 @@ test('the file keeps the OPTCG record, links with their evidence, and stays smal
   assert.deepEqual(Object.keys(p).sort(), ['cat', 'en', 'first', 'img', 'name', 'seen', 'usd']);
   assert.deepEqual(Object.keys(p.en).sort(), ['m', 'p', 'q', 'r', 'since']);
   assert.ok(JSON.stringify(file).length < 4000);
+});
+
+// ---- permanent history, restoration, contradictions
+test('the ledger keeps every link and alias, whatever the active file forgets', () => {
+  const day1 = run(BASE());
+  assert.equal(readableHistory(day1.history).version, 1);
+  const ledger = (h, pid, l = 'en') => h.links[pid][l];
+  assert.deepEqual(ledger(day1.history, PARALLEL).map((e) => [e.p, e.q, e.m, e.since, e.end]), [[21, 'estimated', 'rank', '2026-12-14', undefined]]);
+  // a product freed after the grace period: the link leaves the active file, not the ledger
+  const without = { ...BASE(), singles: BASE().singles.filter((x) => x.idProduct !== 21), guide: BASE().guide.filter((x) => x.idProduct !== 21) };
+  const d2 = run({ ...without, previous: clone(day1.file), history: clone(day1.history), today: '2026-12-15' });
+  const late = run({ ...without, previous: clone(d2.file), history: clone(d2.history), today: '2027-02-01' });
+  assert.equal(P(late.file, PARALLEL).en, undefined);
+  assert.deepEqual(ledger(late.history, PARALLEL).map((e) => [e.p, e.end, e.why]), [[21, '2027-02-01', 'link freed']]);
+  // a printing dropped after the retention: kept in `retired`, its links stay closed in the ledger
+  const w = BASE(); w.sets['OP-01'] = w.sets['OP-01'].slice(0, 3);
+  const g1 = run({ ...w, previous: clone(day1.file), history: clone(day1.history), today: '2026-12-15' });
+  const old = clone(g1.file); old.printings[MANGA].gone = '2026-01-01';
+  const dropped = run({ ...w, previous: old, history: clone(g1.history), today: '2026-12-16' });
+  assert.equal(P(dropped.file, MANGA), undefined);
+  assert.deepEqual([dropped.history.retired[MANGA].img, dropped.history.retired[MANGA].retired], ['OP01-120_p2', '2026-12-16']);
+  assert.deepEqual(ledger(dropped.history, MANGA).map((e) => [e.p, e.end, e.why]), [[22, '2026-12-16', 'printing left the catalogue']]);
+  // an alias written once stays, even when the reviewed file no longer lists it
+  const renamed = BASE(); renamed.sets['OP-01'][2] = opt('OP-01', 'OP01-120', 'OP01-120_p1', 'Shanks (Alternate Art)', 70.43);
+  const newPid = 'op1:OP-01:OP01-120_p1:alternate-art';
+  const a1 = run({ ...renamed, previous: clone(day1.file), history: clone(day1.history), aliases: { [PARALLEL]: newPid }, today: '2026-12-15' });
+  assert.equal(ledger(a1.history, PARALLEL)[0].why, 'renamed');
+  const a2 = run({ ...renamed, previous: clone(a1.file), history: clone(a1.history), aliases: {}, today: '2026-12-16' });
+  assert.deepEqual(a2.file.aliases, { [PARALLEL]: newPid });
+  assert.equal(P(a2.file, newPid).en.p, 21);
+  // nothing changes in the ledger when nothing changes in the world
+  const again = run({ ...BASE(), previous: clone(day1.file), history: clone(day1.history), today: '2026-12-15' });
+  assert.deepEqual({ ...again.history, updated: 0 }, { ...day1.history, updated: 0 });
+  assert.equal(readableHistory({ version: 9, links: {} }), null);
+  assert.equal(readableHistory(null), null);
+});
+
+test('a printing that comes back takes its old product again, never one that is taken', () => {
+  const day1 = run(BASE());
+  const w = BASE(); w.sets['OP-01'] = w.sets['OP-01'].slice(0, 3);
+  const old = clone(run({ ...w, previous: clone(day1.file), history: clone(day1.history), today: '2026-12-15' }).file);
+  old.printings[MANGA].gone = '2026-01-01';
+  const gone = run({ ...w, previous: old, history: clone(day1.history), today: '2026-12-16' });
+  assert.equal(P(gone.file, MANGA), undefined);
+  // back in OPTCG, with a new file that has lost the old link (the ledger remembers)
+  const back = run({ ...BASE(), previous: clone(gone.file), history: clone(gone.history), today: '2026-12-17' });
+  assert.deepEqual([P(back.file, MANGA).en.p, P(back.file, MANGA).en.m, P(back.file, MANGA).en.q], [22, 'restored', 'estimated']);
+  assert.equal(back.report.restored.length, 1);
+  // the product is taken by another printing's pin: not restored
+  const taken = run({ ...BASE(), previous: clone(gone.file), history: clone(gone.history), pins: { [PARALLEL]: { en: 22 } }, today: '2026-12-17' });
+  assert.equal(P(taken.file, MANGA).en, undefined);
+  assert.equal(P(taken.file, PARALLEL).en.p, 22);
+});
+
+test('contradicting estimated links are flagged, and not one of them is changed', () => {
+  const day1 = run(BASE());
+  assert.deepEqual(day1.report.contradictions, []);
+  // today the products' prices cross: version 1 (USD 70) is now cheaper than the normal card (USD 4.56), and the manga ratio is far off
+  const w = BASE();
+  w.guide = w.guide.map((x) => (x.idProduct === 20 ? g(20, 90) : x.idProduct === 21 ? g(21, 4) : x.idProduct === 22 ? g(22, 20) : x));
+  const day2 = run({ ...w, previous: clone(day1.file), history: clone(day1.history), today: '2026-12-15' });
+  for (const pid of Object.keys(day1.file.printings)) for (const l of ['en', 'ja']) assert.equal(day2.file.printings[pid][l]?.p, day1.file.printings[pid][l]?.p);
+  const kinds = day2.report.contradictions.map((c) => c.kind);
+  assert.ok(kinds.includes('order'), 'order');
+  assert.ok(kinds.includes('ratio'), 'ratio');
+  assert.ok(day2.report.contradictions.every((c) => c.lang === 'en'));
+  // confirmed links are never flagged, and cheap cards are too noisy to flag
+  assert.deepEqual(contradictions({ a: { img: 'X-001', cat: 'standard', usd: 0.2, en: { p: 1, q: 'estimated' } }, b: { img: 'X-001_p1', cat: 'alternate', usd: 0.4, en: { p: 2, q: 'estimated' } } }, (id) => ({ 1: 0.4, 2: 0.2 })[id]), []);
 });
