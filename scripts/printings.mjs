@@ -137,9 +137,9 @@ export function readableHistory(json) {
 }
 
 /**
- * Estimated links that today's evidence disagrees with: reported, never changed. Two kinds:
+ * Estimated English links that today's evidence disagrees with: reported, never changed. Two kinds:
  * - ratio: the EUR/USD ratio of the pair is more than RANK_RATIO times away from the median ratio of confirmed links;
- * - order: two printings of one code (same language) whose USD prices are clearly ordered one way and whose frozen
+ * - order: two printings of one code in one set whose USD prices are clearly ordered one way and whose frozen
  *   products' EUR prices the other way (the pairing may have been right when made and the products renumbered since).
  */
 export function contradictions(printings, eurOf) {
@@ -147,7 +147,9 @@ export function contradictions(printings, eurOf) {
   for (const pid of Object.keys(printings).sort()) {
     const r = printings[pid];
     if (r.gone || r.collision || !(r.usd >= MIN_EVIDENCE)) continue;
-    for (const l of LANGS) if (r[l] && !r[l].lost) { const eur = eurOf(r[l].p); if (eur >= MIN_EVIDENCE) links.push({ pid, l, q: r[l].q, p: r[l].p, usd: r.usd, eur, code: r.img.split('_')[0], cat: r.cat }); }
+    // English only: OPTCG's USD is an English-market price, no evidence for a Japanese product
+    const l = 'en';
+    if (r[l] && !r[l].lost) { const eur = eurOf(r[l].p); if (eur >= MIN_EVIDENCE) links.push({ pid, l, q: r[l].q, p: r[l].p, usd: r.usd, eur, code: r.img.split('_')[0], set: pid.split(':')[1], cat: r.cat }); }
   }
   const sure = links.filter((x) => x.q === 'confirmed').map((x) => x.eur / x.usd).sort((a, b) => a - b);
   const median = sure.length ? sure[Math.floor(sure.length / 2)] : null;
@@ -158,7 +160,8 @@ export function contradictions(printings, eurOf) {
     if (ratio > RANK_RATIO || ratio < 1 / RANK_RATIO) out.push({ kind: 'ratio', lang: x.l, pid: x.pid, product: x.p, usd: x.usd, eur: x.eur, off: Math.round((ratio > 1 ? ratio : 1 / ratio) * 10) / 10 });
   }
   const byCode = new Map();
-  for (const x of links) (byCode.get(`${x.l}|${x.code}`) ?? byCode.set(`${x.l}|${x.code}`, []).get(`${x.l}|${x.code}`)).push(x);
+  // printings of one code in one set are priced from the same expansion; across sets they are not comparable
+  for (const x of links) (byCode.get(`${x.l}|${x.set}|${x.code}`) ?? byCode.set(`${x.l}|${x.set}|${x.code}`, []).get(`${x.l}|${x.set}|${x.code}`)).push(x);
   for (const group of byCode.values()) for (let i = 0; i < group.length; i++) for (let j = i + 1; j < group.length; j++) {
     const a = group[i], b = group[j];
     if (a.cat === 'promo' || b.cat === 'promo' || (a.q !== 'estimated' && b.q !== 'estimated')) continue;
