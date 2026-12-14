@@ -1,0 +1,4 @@
+{
+  "_help": "Reviewed renames: \"<old pid>\": \"<new pid>\", when OPTCG renames a version label or renumbers a promo. A new pid inherits the old one's frozen links. The build lists candidates in the report but never applies one itself.",
+  "aliases": {}
+}

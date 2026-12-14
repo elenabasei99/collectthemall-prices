@@ -10,6 +10,7 @@ import { downloadOnePieceGroups, matchOnePieceImages } from './onepieceImages.mj
 import { cloneTcgdex, priceCards, readDataFolder, tcgplayerVersions, versionsOfCode, withVersions } from './tcgdexPrices.mjs';
 import { checkJapanese, matchProducts } from './cardmarketMatch.mjs';
 import { expansionLabels, onePieceExtras, pokemonExtras } from './cardmarketExtras.mjs';
+import { buildPrintings, catalogue, productCodes, productLookups, readablePrevious } from './printings.mjs';
 import { tmpdir } from 'node:os';
 
 const CM = 'https://downloads.s3.cardmarket.com/productCatalog';
@@ -313,6 +314,13 @@ async function loadOptcgSets() {
   return out;
 }
 
+/** OPTCG's promo cards (P-001…, and promos that carry a booster's code). Not part of the legacy files. */
+async function loadPromos() {
+  const list = await getJson(`${OPTCG}/allPromos/`);
+  if (!Array.isArray(list) || list.length < 500) throw new Error(`only ${list?.length} promos`);
+  return list;
+}
+
 const SEALED_SKIP = /lots?$|^PCG Set|Set$|Coins$/i;
 
 export function buildSealed(game, nonsingles, guide) {
@@ -398,6 +406,36 @@ async function main() {
   done('One Piece special versions', { versions: Object.values(extras).reduce((n, l) => n + l.length, 0), codes: Object.keys(extras).length });
   await writeFile(join(OUT, 'onepiece.json'), JSON.stringify({ updated, columns: ['idProduct', 'trend', 'avg30', 'low', 'avg7', 'avg1'], cards: onepiece, reprintSets, byId, extras, extraSets: labelsFor(expansionLabels(opSealed.products), Object.values(extras).flat().map((r) => r[2])) }));
   await writeFile(join(OUT, 'sealed.json'), JSON.stringify({ updated, columns: ['idProduct', 'game', 'name', 'category', 'trend', 'avg30', 'low', 'avg7', 'avg1'], products: sealed }));
+
+  // One Piece printings (additive: a file of its own, the legacy files above are written as before). Links between a
+  // printing and its Cardmarket product are frozen in yesterday's file; pins, aliases and reviews are in the repository.
+  // If OPTCG can't be read, yesterday's links stay and only their prices are refreshed; with nothing to keep, nothing is written.
+  try {
+    const read = async (name) => JSON.parse(await readFile(new URL(`./${name}`, import.meta.url), 'utf8'));
+    let before = null, unreadable = false;
+    try { before = JSON.parse(await readFile(join(OUT, 'onepiece-printings.json'), 'utf8')); } catch (err) { unreadable = err.code !== 'ENOENT'; }
+    const previousPrintings = readablePrevious(before);
+    if (before && !previousPrintings) unreadable = true;
+    if (unreadable) throw new Error("yesterday's printings file can't be read: not replaced");
+    let promos = null, promosError = null;
+    try { promos = await loadPromos(); } catch (err) { promosError = err; }
+    if (optcgError && !previousPrintings) throw optcgError;
+    const catalog = catalogue({ sets: optcgError ? {} : available, promos, reviews: await read('printingReviews.json') });
+    const { file, report: printingsReport } = buildPrintings({
+      catalog, lookups: productLookups(index), products: productCodes(opSingles.products), guide: guidePrice, previous: previousPrintings,
+      pins: (await read('printingPins.json')).pins, aliases: (await read('printingAliases.json')).aliases, priority: (await read('printingPriority.json')).pids,
+      deps: { priceRow, steadyValue }, today: new Date().toISOString().slice(0, 10), updated,
+    });
+    const text = JSON.stringify(file);
+    await writeFile(join(OUT, 'onepiece-printings.json'), text);
+    await writeFile(join(OUT, 'onepiece-printings-report.json'), JSON.stringify({ updated, ...printingsReport }));
+    const unavailable = [optcgError && 'OPTCG sets', promosError && 'OPTCG promos'].filter(Boolean);
+    if (unavailable.length) keptPart('One Piece printings', `${unavailable.join(' and ')} not read today: links kept, only prices refreshed (${(optcgError ?? promosError).message})`);
+    else done('One Piece printings', { printings: Object.keys(file.printings).length, coverage: printingsReport.counts, new: printingsReport.new.length, gone: printingsReport.gone.length, collisions: printingsReport.collisions.length, bytes: text.length });
+    console.log(`One Piece printings: ${Object.keys(file.printings).length}, ${text.length} bytes; coverage ${JSON.stringify(printingsReport.counts)}`);
+  } catch (err) {
+    keptPart('One Piece printings', err);
+  }
 
   // Japanese Pokémon catalogue (TCGplayer via tcgcsv.com, matched to Cardmarket). If a source can't be read today,
   // yesterday's files stay as they are.

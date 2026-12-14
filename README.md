@@ -11,8 +11,12 @@ Run it by hand from the repository's **Actions** tab ("Daily prices" → "Run wo
 | --- | --- |
 | `data/onepiece.json` | One Piece singles by card code: `en` and `ja` (Cardmarket "Non-English") lists of versions in product order (normal, then parallels), each `[idProduct, trend, avg30, low]` in EUR |
 | `data/sealed.json` | Pokémon and One Piece sealed products: `[idProduct, game, name, category, trend, avg30, low]` |
+| `data/onepiece-printings.json` | One Piece printings (additive, nothing reads it yet): `printings[pid]` with the OPTCG record (`img`, `name`, `cat`, `usd` as a reference only) and, per language (`en`, `ja`), a frozen Cardmarket link `{p: idProduct, q: confirmed|estimated, m: pin|sole|rank, since, r: price row}`. Ids are `op1:<set>:<imageId>[:<labels>]`. Links never move with prices; only `scripts/printingPins.json` changes one. Ambiguous promos, reprints and Japanese cards stay unlinked |
+| `data/onepiece-printings-report.json` | Coverage by language, category and confidence, plus the unmatched cases and rename candidates |
 | `data/meta.json` | Date of the Cardmarket prices and counts |
 | `data/history/<date>.csv` | Weekly snapshot of trend prices (One Piece singles and sealed) |
+
+Printing ids and links: `scripts/printingPins.json` (`{pid: {en?: idProduct, ja?: idProduct}}`, checked by hand), `printingAliases.json` (old pid → new pid after OPTCG renames a version; the build only lists candidates), `printingReviews.json` (OPTCG duplicate listings verified as one printing) and `printingPriority.json` (owned or wishlisted pids, listed first among the unmatched).
 
 Pokémon singles are not here: the app reads their Cardmarket prices from TCGdex.
 

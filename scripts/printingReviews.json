@@ -1,0 +1,9 @@
+{
+  "_help": "OPTCG lists a few printings twice. A pair is merged into one printing only when it was checked by hand and the number of records still matches; otherwise the printing is flagged as a collision and gets no Cardmarket link.",
+  "duplicates": {
+    "op1:OP14-EB04:OP14-080": { "decision": "same-printing", "records": 2, "verified": "2026-12-14", "evidence": "Both records: same card name, text and rarity; the two image files are byte-identical (same md5) under different file names. Cardmarket's two products per code are the English and the Non-English/Asia print, not two printings." },
+    "op1:ST-25:ST25-001": { "decision": "same-printing", "records": 2, "verified": "2026-12-14", "evidence": "Same name, text, rarity and price; image files byte-identical. Cardmarket has one English (exp 6150) and one Non-English (exp 6227) product." },
+    "op1:ST-25:ST25-003": { "decision": "same-printing", "records": 2, "verified": "2026-12-14", "evidence": "Same name, rarity and price; text differs only in the sub-type separator ('Baroque Works Cross Guild' vs 'Baroque Works / Cross Guild'); image files byte-identical. One English and one Non-English Cardmarket product." },
+    "op1:ST-25:ST25-004": { "decision": "same-printing", "records": 2, "verified": "2026-12-14", "evidence": "Same name, rarity and price; text differs only in whitespace around the sub-type separator; image files byte-identical. One English and one Non-English Cardmarket product." }
+  }
+}
