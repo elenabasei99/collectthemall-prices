@@ -229,6 +229,14 @@ test('a printing OPTCG stops listing is carried; aged only when its source was r
   assert.equal(P(d3.file, MANGA).gone, undefined);
   assert.equal(P(d3.file, 'op1:OP-01:OP01-001').en.p, 10);
   assert.equal(d3.report.gone.length, 0);
+  // the production shape: a set that failed to load is simply left out of `sets` (null entries are dropped by the build); other sets are still aged
+  const d4 = run({ ...w, sets: { 'OP-09': [opt('OP-09', 'OP09-077', 'OP09-077', 'Gum-Gum', 1)] }, previous: clone(day1.file), today: '2026-12-15' });
+  assert.equal(P(d4.file, MANGA).gone, undefined);
+  assert.equal(d4.report.gone.length, 0);
+  assert.equal(P(d4.file, 'op1:OP-01:OP01-001').en.p, 10);
+  // the list is keyed by something other than the records' set_id (a deck listed under its own id): the records still say what was read
+  const keyed = run({ ...w, sets: { 'deck-key': w.sets['OP-01'] }, previous: clone(day1.file), today: '2026-12-15' });
+  assert.equal(P(keyed.file, MANGA).gone, '2026-12-15');
   // long gone
   const old = clone(d2.file); old.printings[MANGA].gone = '2026-01-01';
   const d5 = run({ ...w, previous: old, today: '2026-12-15' });

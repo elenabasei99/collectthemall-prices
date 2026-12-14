@@ -60,7 +60,7 @@ export function catalogue({ sets, promos, reviews = {} }) {
     const pid = pidOf(rec, promo);
     (groups.get(pid) ?? groups.set(pid, []).get(pid)).push({ rec, promo });
   };
-  for (const [setId, list] of Object.entries(sets ?? {})) { if (!list) continue; ok.add(setId); for (const rec of list) add(rec, false); }
+  for (const [setId, list] of Object.entries(sets ?? {})) { if (!list) continue; ok.add(setId); for (const rec of list) { ok.add(rec.set_id); add(rec, false); } } // the key and the records' own set_id: either may name the set a pid carries
   if (promos) { ok.add('PROMO'); for (const rec of promos) add(rec, true); }
   const printings = new Map();
   const problems = { collisions: [], merged: [] };

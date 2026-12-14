@@ -596,7 +596,7 @@ async function main() {
   }
   await writeFile(join(OUT, 'meta.json'), JSON.stringify({
     updated, built: new Date().toISOString(), onepieceCards: Object.keys(onepiece).length, reprintVersions: Object.keys(byId).length,
-    sealedProducts: sealed.length, allPartsUpdated: Object.values(parts).every((x) => x.ok), parts,
+    sealedProducts: sealed.length, allPartsUpdated: Object.entries(parts).every(([name, x]) => x.ok || name === 'One Piece printings'), parts, // printings: nothing reads them yet, so their failure must not raise the app's "prices partly old" notice
   }, null, 2) + '\n');
   console.log(`Prices of ${updated}: ${Object.keys(onepiece).length} One Piece cards, ${sealed.length} sealed products.`);
 }
