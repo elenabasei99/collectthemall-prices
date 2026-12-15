@@ -43,5 +43,5 @@ export function nextCorrections(previous, entries, today, updated) {
   const seen = new Set();
   const all = [...old.filter((e) => days(e.day, today) <= KEEP_CORRECTION_DAYS), ...entries].filter((e) => !seen.has(key(e)) && seen.add(key(e)));
   all.sort((x, y) => x.day.localeCompare(y.day) || (x.code ?? x.by).localeCompare(y.code ?? y.by) || x.lang.localeCompare(y.lang) || (x.v ?? 0) - (y.v ?? 0));
-  return { version: CORRECTIONS_VERSION, updated, columns: { entries: '{day, code|by, lang, v (with code: version index), from, to: [idProduct, trend, avg30] or null}; by is "<set id>|<card id>" for a version matched on its own' }, entries: all };
+  return { version: CORRECTIONS_VERSION, updated, columns: { entries: '{day, built (when the build ran; onepiece.json has it too), code|by, lang, v (with code: version index), from, to: [idProduct, trend, avg30] or null}; by is "<set id>|<card id>" for a version matched on its own' }, entries: all };
 }

@@ -354,6 +354,8 @@ async function main() {
   check(pkSealed, 'products', 1000); check(pkSingles, 'products', 30000); check(opSingles, 'products', 3000); check(opSealed, 'products', 100);
 
   const updated = opGuide.createdAt ?? pkGuide.createdAt ?? new Date().toISOString();
+  // when this build ran: onepiece.json and the corrections ledger carry it, so an app applies a correction only to prices built at or after it (the Cardmarket file's date is the same for a rerun)
+  const BUILT = new Date().toISOString();
   // What each part of today's build did, published in meta.json (anyone can read it) and, on GitHub, as warnings on
   // the run's page: a part that can't be rebuilt keeps yesterday's files without failing the whole run.
   const parts = {};
@@ -414,15 +416,16 @@ async function main() {
   const opKind = (exp) => (['english', 'pre-errata'].includes(index.classOf(exp)) ? 'en' : 'ja');
   const extras = onePieceExtras(opSingles.products, opGuide.priceGuides, opCovered, opKind, priceRow);
   done('One Piece special versions', { versions: Object.values(extras).reduce((n, l) => n + l.length, 0), codes: Object.keys(extras).length });
-  // Rows whose product changed since yesterday are corrections, not market moves: listed so the app can keep them out of gains and losses
+  // Rows whose product changed since yesterday are corrections, not market moves: listed so the app can keep them out of gains and losses.
+  // Each entry carries `built` (also in onepiece.json): a device that has not read these prices yet can tell the entry does not apply to it.
   try {
     let previousCorrections = null;
     try { previousCorrections = JSON.parse(await readFile(join(OUT, 'onepiece-corrections.json'), 'utf8')); } catch { /* none yet */ }
-    const entries = detectCorrections(previous.cards ? { cards: previous.cards, byId: previous.byId ?? {} } : null, { cards: onepiece, byId }, new Date().toISOString().slice(0, 10));
-    await writeFile(join(OUT, 'onepiece-corrections.json'), JSON.stringify(nextCorrections(previousCorrections, entries, new Date().toISOString().slice(0, 10), updated)));
+    const entries = detectCorrections(previous.cards ? { cards: previous.cards, byId: previous.byId ?? {} } : null, { cards: onepiece, byId }, updated.slice(0, 10));
+    await writeFile(join(OUT, 'onepiece-corrections.json'), JSON.stringify(nextCorrections(previousCorrections, entries.map((e) => ({ ...e, built: BUILT })), updated.slice(0, 10), updated)));
     done('One Piece corrections', { today: entries.length });
   } catch (err) { keptPart('One Piece corrections', err); }
-  await writeFile(join(OUT, 'onepiece.json'), JSON.stringify({ updated, columns: ['idProduct', 'trend', 'avg30', 'low', 'avg7', 'avg1'], cards: onepiece, reprintSets, byId, extras, extraSets: labelsFor(expansionLabels(opSealed.products), Object.values(extras).flat().map((r) => r[2])) }));
+  await writeFile(join(OUT, 'onepiece.json'), JSON.stringify({ updated, built: BUILT, columns: ['idProduct', 'trend', 'avg30', 'low', 'avg7', 'avg1'], cards: onepiece, reprintSets, byId, extras, extraSets: labelsFor(expansionLabels(opSealed.products), Object.values(extras).flat().map((r) => r[2])) }));
   await writeFile(join(OUT, 'sealed.json'), JSON.stringify({ updated, columns: ['idProduct', 'game', 'name', 'category', 'trend', 'avg30', 'low', 'avg7', 'avg1'], products: sealed }));
 
   // One Piece printings (additive: a file of its own, the legacy files above are written as before). Links between a
