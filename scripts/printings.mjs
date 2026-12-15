@@ -107,7 +107,15 @@ export function productLookups(index) {
   for (const m of Object.values(all)) for (const [k, v] of m) m.set(k, sorted(v));
   return {
     all: (code, lang) => all[lang].get(code) ?? [],
-    own: (code, lang) => sorted(byExp.get(main.get(`${code.split('-')[0]}|${lang}`)?.exp)?.get(code) ?? []),
+    // the set's own expansion; a code it lacks may be in another expansion of the same release (OP14-EB04 and OP15-EB04 both hold EB04 cards)
+    own: (code, lang) => {
+      const key = `${code.split('-')[0]}|${lang}`;
+      for (const exp of [main.get(key)?.exp, ...(index.alsoMain?.get(key) ?? []).map((x) => x.exp)]) {
+        const ids = exp != null ? byExp.get(exp)?.get(code) : null;
+        if (ids?.length) return sorted(ids);
+      }
+      return [];
+    },
     reprint: (setKey, code, lang) => sorted(prefixesOf(setKey).map((p) => main.get(`${p}|${lang}`)?.exp).filter((e) => e != null).flatMap((e) => byExp.get(e)?.get(code) ?? [])),
   };
 }
@@ -216,7 +224,7 @@ export function contradictions(printings, eurOf) {
  * @param aliases   { oldPid: newPid }, reviewed by hand (renames, renumbering)
  * @param history   the permanent ledger (readableHistory) or null: every link and alias ever made, kept whatever the retention above
  * @param priority  [pid] the owner cares about first (owned, wishlisted): orders the unmatched report
- * @param deps      { priceRow, steadyValue } from build.mjs
+ * @param deps      { priceRow, steadyValue, marketOf? } from build.mjs; marketOf(idProduct) → 'en' | 'ja' | 'as' | null (the market of the product's expansion)
  * @param today     'YYYY-MM-DD'
  */
 export function buildPrintings({ catalog, lookups, products, guide, previous = null, history = null, pins = {}, aliases: reviewedAliases = {}, priority = [], deps, today, updated }) {
@@ -225,7 +233,7 @@ export function buildPrintings({ catalog, lookups, products, guide, previous = n
   const rowOf = (id) => deps.priceRow(guide.get(id));
   // aliases ever written stay valid, today's reviewed file winning when it says something else
   const aliases = { ...(history?.aliases ?? {}), ...reviewedAliases };
-  const report = { new: [], frozenKept: 0, expired: [], lost: [], gone: [], dropped: [], conflicts: [], orphanPins: [], orphanAliases: [], renameCandidates: [], inherited: [], unmatched: [], merged: catalog.problems.merged, collisions: catalog.problems.collisions, restored: [], contradictions: [] };
+  const report = { new: [], frozenKept: 0, expired: [], lost: [], gone: [], dropped: [], conflicts: [], orphanPins: [], orphanAliases: [], renameCandidates: [], inherited: [], unmatched: [], merged: catalog.problems.merged, collisions: catalog.problems.collisions, restored: [], contradictions: [], wrongMarket: [] };
 
   // aliases (old → new): chains followed, cycles and dead targets reported
   const aliasTo = new Map();
@@ -252,6 +260,7 @@ export function buildPrintings({ catalog, lookups, products, guide, previous = n
   // --- pins win over everything; a product pinned to two printings is refused for both
   const claimed = Object.fromEntries(LANGS.map((l) => [l, new Map()]));
   const wanted = Object.fromEntries(LANGS.map((l) => [l, new Map()]));
+  const langOk = new Set();
   for (const pid of Object.keys(pins).sort()) {
     const target = out.has(pid) ? pid : aliasTo.get(pid);
     if (!target) { report.orphanPins.push(pid); continue; }
@@ -260,6 +269,7 @@ export function buildPrintings({ catalog, lookups, products, guide, previous = n
       if (id == null) continue;
       if (!Number.isInteger(id) || !products.has(id)) { report.orphanPins.push(`${pid} ${l} ${id}`); continue; }
       (wanted[l].get(id) ?? wanted[l].set(id, []).get(id)).push(target);
+      if (pins[pid].langVerified?.includes(l)) langOk.add(`${target}|${l}`);
     }
   }
   for (const l of LANGS) for (const [id, pids] of wanted[l]) {
@@ -267,7 +277,8 @@ export function buildPrintings({ catalog, lookups, products, guide, previous = n
     const rec = out.get(pids[0]);
     if (rec.collision) { report.conflicts.push(`${pids[0]} is an unreviewed duplicate listing: pin ignored`); continue; }
     const same = rec.links[l]?.p === id && rec.links[l].m === 'pin';
-    rec.links[l] = { p: id, q: 'confirmed', m: 'pin', since: same ? rec.links[l].since : today };
+    // a person who checked the language of that product's cards says so in the pin (`langVerified: ["ja"]`); otherwise ja and as stay language-uncertain
+    rec.links[l] = { p: id, q: 'confirmed', m: 'pin', ...(l !== 'en' && langOk.has(`${pids[0]}|${l}`) ? { lv: 1 } : {}), since: same ? rec.links[l].since : today };
     claimed[l].set(id, pids[0]);
   }
 
@@ -280,6 +291,9 @@ export function buildPrintings({ catalog, lookups, products, guide, previous = n
       if (claimed[l].get(m.p) === pid) continue; // still pinned today
       m = rec.links[l] = { ...m, q: 'estimated', m: 'unpinned' }; // the pin was removed: the link stays, nobody vouches for it
     }
+    // an unpinned link to a product of another market (an English link to an Asia product, left by an older classification) is freed and matched again
+    const sold = deps.marketOf?.(m.p);
+    if (m.m !== 'pin' && sold && sold !== l) { report.wrongMarket.push(`${pid} ${l} ${m.p} (${sold})`); rec.links[l] = null; continue; }
     const other = claimed[l].get(m.p);
     if (other && other !== pid) { report.conflicts.push(`${pid} ${l}: product ${m.p} is pinned to ${other}`); rec.links[l] = null; continue; }
     if (products.get(m.p) !== catalog.printings.get(pid).code) {
@@ -319,7 +333,7 @@ export function buildPrintings({ catalog, lookups, products, guide, previous = n
   for (const l of LANGS) for (const pid of [...out.keys()].sort()) {
     const rec = out.get(pid);
     if (rec.links[l] || rec.collision || rec.gone) continue;
-    const past = (history?.links?.[pid]?.[l] ?? []).filter((e) => !claimed[l].has(e.p) && products.get(e.p) === catalog.printings.get(pid)?.code).sort((a, b) => b.since.localeCompare(a.since) || a.p - b.p)[0];
+    const past = (history?.links?.[pid]?.[l] ?? []).filter((e) => !claimed[l].has(e.p) && products.get(e.p) === catalog.printings.get(pid)?.code && (deps.marketOf?.(e.p) ?? l) === l).sort((a, b) => b.since.localeCompare(a.since) || a.p - b.p)[0];
     if (!past) continue;
     rec.links[l] = { p: past.p, q: 'estimated', m: 'restored', since: today };
     claimed[l].set(past.p, pid); report.restored.push(`${pid} ${l} ${past.p}`);
@@ -372,7 +386,7 @@ export function buildPrintings({ catalog, lookups, products, guide, previous = n
   for (const pid of [...out.keys()].sort()) {
     const { links, ...rest } = out.get(pid);
     const ls = {};
-    for (const l of LANGS) if (links[l]) ls[l] = { p: links[l].p, q: links[l].q, m: links[l].m, ...(links[l].ev ? { ev: links[l].ev } : {}), since: links[l].since, ...(links[l].lost ? { lost: links[l].lost } : {}), r: rowOf(links[l].p) };
+    for (const l of LANGS) if (links[l]) ls[l] = { p: links[l].p, q: links[l].q, m: links[l].m, ...(links[l].ev ? { ev: links[l].ev } : {}), ...(links[l].lv ? { lv: 1 } : {}), since: links[l].since, ...(links[l].lost ? { lost: links[l].lost } : {}), r: rowOf(links[l].p) };
     printings[pid] = { ...rest, ...ls };
   }
 
@@ -391,10 +405,20 @@ export function buildPrintings({ catalog, lookups, products, guide, previous = n
   }
   report.unmatched.sort((a, b) => (b.priority ? 1 : 0) - (a.priority ? 1 : 0) || (b.usd ?? 0) - (a.usd ?? 0) || a.pid.localeCompare(b.pid) || a.lang.localeCompare(b.lang));
   report.contradictions = contradictions(printings, eurOf);
+  // links whose product is sold in another market than their slot (an English link to an Asia product): reported with the
+  // products of the right market for that code, never changed (a pin is how a person decides)
+  report.marketMismatch = [];
+  if (deps.marketOf) for (const pid of Object.keys(printings).sort()) {
+    const r = printings[pid];
+    for (const l of LANGS) {
+      const m = r[l] && !r[l].lost ? deps.marketOf(r[l].p) : null;
+      if (m && m !== l) report.marketMismatch.push({ pid, slot: l, product: r[l].p, sold: m, q: r[l].q, m: r[l].m, candidates: lookups.all(r.img.split('_')[0], l).slice(0, 6) });
+    }
+  }
   const ledger = nextHistory({ history, printings, retired: report.dropped.map((pid) => ({ pid, ...(({ en, ja, as, ...b }) => b)(prev[pid]) })), aliases: { ...aliases }, today, updated });
   const file = {
     version: PRINTINGS_VERSION, updated,
-    columns: { link: '{p: idProduct, q: confirmed|estimated, m: pin|sole|rank, ev: usd|cross-market (rank only), since, r: [trend, avg30, low, avg7, avg1] in EUR}. Slots: en English; ja the Non-English print (language not stated by Cardmarket); as the Asia Region Legal print, language NOT proven: always show it as uncertain, never as Japanese', usd: "OPTCG's market price in USD: a reference, never a valuation" },
+    columns: { link: '{p: idProduct, q: confirmed|estimated, m: pin|sole|rank, ev: usd|cross-market (rank only), lv: 1 only when a person verified the language of the cards (a pin), since, r: [trend, avg30, low, avg7, avg1] in EUR}. Slots: en English; ja the Non-English print (language not stated by Cardmarket); as the Asia Region Legal print, language NOT proven: always show it as uncertain, never as Japanese', usd: "OPTCG's market price in USD: a reference, never a valuation" },
     aliases: Object.fromEntries([...aliasTo].filter(([, to]) => out.has(to))),
     printings,
   };

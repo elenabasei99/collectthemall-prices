@@ -453,3 +453,40 @@ test('rankPairMarket: USD evidence, cross-market evidence, and the English order
   // a market whose spread is not its own level (one pair far off the rest): refused
   assert.match(rankPairMarket([a, b, c], [1, 2, 3], eur({ 1: 0.4, 2: 6, 3: 3000 }), (pid) => ({ a: 3, b: 50, c: 900 })[pid]).why, /too far apart/);
 });
+
+test('a link whose product is sold in another market than its slot is freed and matched again, unless pinned (then reported)', () => {
+  const w = asiaWorld();
+  const first = run(w);
+  // yesterday's English link of the parallel points at an Asia product (as an old classification could have left it)
+  const prev = clone(first.file); prev.printings['op1:OP-20:OP20-001_p1:parallel'].en = { ...prev.printings['op1:OP-20:OP20-001_p1:parallel'].en, p: 303 };
+  const marketOf = (id) => (id >= 302 && id <= 303 ? 'as' : id >= 300 && id <= 301 ? 'en' : null);
+  const { file, report } = buildPrintings({ catalog: catalogue({ sets: w.sets, promos: [] }), lookups: productLookups(indexOnePiece(w.singles, w.nonsingles)), products: productCodes(w.singles), guide: new Map(w.guide.map((x) => [x.idProduct, x])), previous: prev, history: null, pins: {}, aliases: {}, priority: [], deps: { ...deps, marketOf }, today: '2026-12-15', updated: '2026-12-15' });
+  // not pinned: the link is freed, reported, and matched again with the English products
+  assert.notEqual(P(file, 'op1:OP-20:OP20-001_p1:parallel').en?.p, 303);
+  assert.deepEqual(report.wrongMarket, ['op1:OP-20:OP20-001_p1:parallel en 303 (as)']);
+  // a pin is how a person decides: kept, and reported with the right candidates
+  const pinned = buildPrintings({ catalog: catalogue({ sets: w.sets, promos: [] }), lookups: productLookups(indexOnePiece(w.singles, w.nonsingles)), products: productCodes(w.singles), guide: new Map(w.guide.map((x) => [x.idProduct, x])), previous: prev, history: null, pins: { 'op1:OP-20:OP20-001_p1:parallel': { en: 303 } }, aliases: {}, priority: [], deps: { ...deps, marketOf }, today: '2026-12-15', updated: '2026-12-15' });
+  assert.equal(P(pinned.file, 'op1:OP-20:OP20-001_p1:parallel').en.p, 303);
+  assert.deepEqual(pinned.report.marketMismatch.map((x) => [x.pid, x.slot, x.product, x.sold]), [['op1:OP-20:OP20-001_p1:parallel', 'en', 303, 'as']]);
+});
+
+test('the language of a Non-English or Asia link is uncertain unless a pin says someone verified it', () => {
+  const plain = run(BASE()).file;
+  assert.equal(P(plain, 'op1:OP-01:OP01-001').ja.lv, undefined);
+  const pinned = run({ ...BASE(), pins: { 'op1:OP-01:OP01-001': { ja: 11, langVerified: ['ja'] } } }).file;
+  assert.deepEqual([P(pinned, 'op1:OP-01:OP01-001').ja.q, P(pinned, 'op1:OP-01:OP01-001').ja.lv], ['confirmed', 1]);
+  assert.equal(P(pinned, 'op1:OP-01:OP01-001').en.lv, undefined); // English needs no such mark
+});
+
+test('own products fall back to another expansion of the same release when the main one lacks the code', () => {
+  const singles = [
+    ...Array.from({ length: 40 }, (_, i) => ({ idProduct: 100 + i, name: `C (EB04-${String(i + 1).padStart(3, '0')})`, idExpansion: 2 })),
+    ...Array.from({ length: 20 }, (_, i) => ({ idProduct: 200 + i, name: `C (EB04-${String(i + 41).padStart(3, '0')})`, idExpansion: 1 })),
+    ...Array.from({ length: 100 }, (_, i) => ({ idProduct: 900 + i, name: `F (OP14-${String(i + 1).padStart(3, '0')})`, idExpansion: 1 })),
+  ];
+  const nonsingles = [{ idExpansion: 1, name: 'B2' }, { idExpansion: 2, name: 'B1' }];
+  const L = productLookups(indexOnePiece(singles, nonsingles));
+  assert.deepEqual(L.own('EB04-001', 'en'), [100]);
+  assert.deepEqual(L.own('EB04-045', 'en'), [204]);
+  assert.deepEqual(L.own('EB04-099', 'en'), []);
+});

@@ -202,3 +202,22 @@ test('One Piece versions: a skipped version number still pairs (_p0, _p1, _p3), 
   assert.deepEqual(built['P-001'].en.map((r) => r[0]), [10, 12]);
   assert.deepEqual(built['P-001'].ja.map((r) => r[0]), [11]);
 });
+
+test('One Piece expansions: a prefix spread over two English releases is priced from each, never from an Asia expansion with a misspelt mark', () => {
+  const many = (from, count, exp, base) => Array.from({ length: count }, (_, i) => ({ idProduct: base + i, name: `Card (EB04-${String(from + i).padStart(3, '0')})`, idExpansion: exp }));
+  const singles = [
+    ...many(1, 40, 2, 200),      // the first release holds codes 1-40 and nothing else: the main expansion of EB04
+    ...many(41, 20, 1, 100),     // the second release holds codes 41-60 among 100 cards of another set
+    ...Array.from({ length: 100 }, (_, i) => ({ idProduct: 900 + i, name: `Filler (OP14-${String(i + 1).padStart(3, '0')})`, idExpansion: 1 })),
+    ...many(1, 61, 3, 300),      // an Asia expansion with Cardmarket's own typo holds all 61 codes
+  ];
+  const nonsingles = [{ idExpansion: 1, name: 'Second Booster' }, { idExpansion: 2, name: 'First Booster' }, { idExpansion: 3, name: 'Egghead Booster Box (Asia Region Lega)' }];
+  const cards = buildOnePiece(singles, nonsingles, []);
+  assert.equal(cards['EB04-001'].en[0][0], 200);           // the main expansion's rows, not the Asia ones
+  assert.equal(cards['EB04-045'].en[0][0], 104);           // a code the main lacks: the other English release
+  assert.equal(cards['EB04-061']?.en, undefined);          // only the Asia expansion has it: no English price from it
+  assert.equal(cards['EB04-061']?.ja, undefined);          // and it is not the legacy Japanese one either (Asia stays out of the legacy file)
+  const index = indexOnePiece(singles, nonsingles);
+  assert.equal(index.classOf(3), 'asia');
+  assert.equal(index.mainAsia.get('EB04|as').exp, 3);
+});
