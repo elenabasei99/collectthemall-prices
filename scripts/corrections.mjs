@@ -8,20 +8,28 @@ export const KEEP_CORRECTION_DAYS = 120;
 const short = (r) => (r ? [r[0], r[1] ?? null, r[2] ?? null] : null); // idProduct, trend, avg30
 
 /**
- * Rows of cards[code][lang][version] whose product is not yesterday's (or that appeared or vanished).
- * @param prev   yesterday's onepiece.json `cards`, or null (a first build has no yesterday: nothing is a correction)
- * @param cards  today's `cards`
+ * Rows whose product is not yesterday's (or that appeared or vanished): `cards[code][lang][v]` (the card code's version v),
+ * and `byId["<set>|<card id>"][lang]` (a version matched on its own; entries carry `by` instead of `code`).
+ * @param prev  yesterday's onepiece.json as { cards, byId }, or null (a first build has no yesterday: nothing is a correction)
+ * @param cur   today's { cards, byId }
  */
-export function detectCorrections(prev, cards, today) {
+export function detectCorrections(prev, cur, today) {
   if (!prev) return [];
   const out = [];
-  for (const code of [...new Set([...Object.keys(prev), ...Object.keys(cards)])].sort()) {
-    for (const lang of [...new Set([...Object.keys(prev[code] ?? {}), ...Object.keys(cards[code] ?? {})])].sort()) {
-      const a = prev[code]?.[lang] ?? [], b = cards[code]?.[lang] ?? [];
+  const keys = (a, b) => [...new Set([...Object.keys(a ?? {}), ...Object.keys(b ?? {})])].sort();
+  for (const code of keys(prev.cards, cur.cards)) {
+    for (const lang of keys(prev.cards?.[code], cur.cards?.[code])) {
+      const a = prev.cards?.[code]?.[lang] ?? [], b = cur.cards?.[code]?.[lang] ?? [];
       for (let v = 0; v < Math.max(a.length, b.length); v++) {
         if (a[v]?.[0] === b[v]?.[0]) continue;
         out.push({ day: today, code, lang, v, from: short(a[v]), to: short(b[v]) });
       }
+    }
+  }
+  for (const by of keys(prev.byId, cur.byId)) {
+    for (const lang of keys(prev.byId?.[by], cur.byId?.[by])) {
+      const a = prev.byId?.[by]?.[lang], b = cur.byId?.[by]?.[lang];
+      if (a?.[0] !== b?.[0]) out.push({ day: today, by, lang, from: short(a), to: short(b) });
     }
   }
   return out;
@@ -31,9 +39,9 @@ export function detectCorrections(prev, cards, today) {
 export function nextCorrections(previous, entries, today, updated) {
   const old = previous?.version === CORRECTIONS_VERSION && Array.isArray(previous.entries) ? previous.entries : [];
   const days = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 86400000);
-  const key = (e) => `${e.day}|${e.code}|${e.lang}|${e.v}`;
+  const key = (e) => `${e.day}|${e.code ?? e.by}|${e.lang}|${e.v ?? ''}`;
   const seen = new Set();
   const all = [...old.filter((e) => days(e.day, today) <= KEEP_CORRECTION_DAYS), ...entries].filter((e) => !seen.has(key(e)) && seen.add(key(e)));
-  all.sort((x, y) => x.day.localeCompare(y.day) || x.code.localeCompare(y.code) || x.lang.localeCompare(y.lang) || x.v - y.v);
-  return { version: CORRECTIONS_VERSION, updated, columns: { entries: '{day, code, lang, v: version index, from, to: [idProduct, trend, avg30] or null}' }, entries: all };
+  all.sort((x, y) => x.day.localeCompare(y.day) || (x.code ?? x.by).localeCompare(y.code ?? y.by) || x.lang.localeCompare(y.lang) || (x.v ?? 0) - (y.v ?? 0));
+  return { version: CORRECTIONS_VERSION, updated, columns: { entries: '{day, code|by, lang, v (with code: version index), from, to: [idProduct, trend, avg30] or null}; by is "<set id>|<card id>" for a version matched on its own' }, entries: all };
 }

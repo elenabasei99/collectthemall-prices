@@ -418,7 +418,7 @@ async function main() {
   try {
     let previousCorrections = null;
     try { previousCorrections = JSON.parse(await readFile(join(OUT, 'onepiece-corrections.json'), 'utf8')); } catch { /* none yet */ }
-    const entries = detectCorrections(previous.cards ?? null, onepiece, new Date().toISOString().slice(0, 10));
+    const entries = detectCorrections(previous.cards ? { cards: previous.cards, byId: previous.byId ?? {} } : null, { cards: onepiece, byId }, new Date().toISOString().slice(0, 10));
     await writeFile(join(OUT, 'onepiece-corrections.json'), JSON.stringify(nextCorrections(previousCorrections, entries, new Date().toISOString().slice(0, 10), updated)));
     done('One Piece corrections', { today: entries.length });
   } catch (err) { keptPart('One Piece corrections', err); }
