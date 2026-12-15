@@ -125,7 +125,12 @@ export function buildCard(family, card, legacy, previous, lookups, pins = {}, al
   const byProduct = new Map();
   for (const c of list) if (c.cm != null) byProduct.set(c.cm, [...(byProduct.get(c.cm) ?? []), c]);
   for (const group of byProduct.values()) {
-    if (group.length > 1 && new Set(group.map(coreOf)).size > 1) { flags.push('shared-product'); for (const c of group) c.conflict = true; }
+    if (group.length > 1 && new Set(group.map(coreOf)).size > 1) {
+      flags.push('shared-product');
+      // the print the published row prices keeps its own standing (and what differs from it only by a filter); the others that claim the product conflict
+      const anchor = first ? group.find((c) => c.slug === slugOf(first)) : undefined;
+      for (const c of group) if (!anchor || coreOf(c) !== coreOf(anchor)) c.conflict = true;
+    }
     else if (group.some((c, i) => group.some((o, j) => j > i && o.slug === c.slug && o.finish !== c.finish && c.finish !== 'reverse' && o.finish !== 'reverse'))) flags.push('finishes-share-product');
   }
   const prints = new Map();
@@ -161,7 +166,8 @@ export function buildCard(family, card, legacy, previous, lookups, pins = {}, al
   const p = [...prints.values()];
   // no entry needed: one print without subtype, stamp, foil or size, every finish on one product (or none), nothing to report
   const products = new Set(list.map((c) => c.cm).filter((x) => x != null));
-  if (p.length === 1 && p[0].x === '' && products.size <= 1 && !flags.some((f) => !INFO.includes(f))) return { status: 'single', flags };
+  // an untyped variant (finish unknown) is never `single`: its finish is not documented, so it is listed as unknown
+  if (p.length === 1 && p[0].x === '' && products.size <= 1 && list.every((c) => c.finish !== 'unknown') && !flags.some((f) => !INFO.includes(f))) return { status: 'single', flags };
   const entry = { p };
   if (first) entry.lg = slugOf(first);
   // legacy "firstEdition": the print carrying the 1st edition stamp, with its finish, or ambiguous; the stamp stays on the print
@@ -245,16 +251,21 @@ export function readablePrevious(json) {
   return json && json.version === PRINTINGS_VERSION && json.prints && typeof json.prints === 'object' && json.families ? json : null;
 }
 
+const FINISH_CODE = { normal: 'n', holo: 'h', reverse: 'r' };
 /**
  * What the file says about a card's print and finish (for a consumer and the tests): { status, pid, link }, `link` being
  * { cm, col, flt } for the finish asked. A card in no list is `absent`: never a standard print. A `single` card has no entry:
- * its one print is the published row's product (`legacyProduct`), a reverse finish being that product's holo column.
+ * its one print is the published row's product, a reverse finish being that product's holo column; a finish the published row
+ * does not list (its version code) has no link, never an invented one. `legacyRow` is the card's published price row.
  */
-export function lookupPrint(file, family, card, { slug = '', finish = 'normal' } = {}, legacyProduct = null) {
+export function lookupPrint(file, family, card, { slug = '', finish = 'normal' } = {}, legacyRow = null) {
   const lists = file.families[family]?.sets?.[card.set];
   const found = lists && Object.entries(STATUS_KEY).find(([, k]) => unpackIds(lists[k] ?? []).includes(card.localId))?.[0];
   const pid = pidOf(family, card.id, slug);
-  if (found === 'single') return { status: found, pid, link: { cm: legacyProduct, col: finish === 'reverse' ? 'h' : null, flt: finish === 'reverse' ? ['reverse'] : [] } };
+  if (found === 'single') {
+    const known = !!legacyRow && String(legacyRow[6] ?? '').includes(FINISH_CODE[finish] ?? '?');
+    return { status: found, pid: known ? pid : null, link: known ? { cm: legacyRow[0], col: finish === 'reverse' ? 'h' : null, flt: finish === 'reverse' ? ['reverse'] : [] } : null };
+  }
   if (found !== 'listed') return { status: found ?? 'absent', pid: null, link: null };
   const stored = file.prints[cardKey(family, card.id)]?.p.find((e) => e.x === slug)?.f?.[finish];
   return { status: found, pid: stored ? pid : null, link: stored ? fullLink(stored) : null };

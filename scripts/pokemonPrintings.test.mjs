@@ -87,8 +87,8 @@ test('ordinary reverse holo: the print needs no entry; the reverse finish is the
   const { file, report } = build([ordinary], { 'sv99-001': row(733596, 'nr') });
   assert.equal(report.counts.en.single, 1);
   assert.equal(file.prints['en:sv99-001'], undefined);
-  assert.deepEqual(lookupPrint(file, 'en', ordinary, { finish: 'reverse' }, 733596), { status: 'single', pid: 'pk1:en:sv99-001', link: { cm: 733596, col: 'h', flt: ['reverse'] } });
-  assert.deepEqual(lookupPrint(file, 'en', ordinary, { finish: 'normal' }, 733596).link, { cm: 733596, col: null, flt: [] });
+  assert.deepEqual(lookupPrint(file, 'en', ordinary, { finish: 'reverse' }, row(733596, 'nr')), { status: 'single', pid: 'pk1:en:sv99-001', link: { cm: 733596, col: 'h', flt: ['reverse'] } });
+  assert.deepEqual(lookupPrint(file, 'en', ordinary, { finish: 'normal' }, row(733596, 'nr')).link, { cm: 733596, col: null, flt: [] });
 });
 
 test('reverse prints on a product of their own: the column comes from the evidence (Cosmos: holo only; Poké Ball and Master Ball: both, so estimated with both values)', () => {
@@ -115,7 +115,7 @@ test('absence never means standard: every card has a status, a card in no list i
   const noData = card('sv1-001', 'Bulbasaur', []), flagsOnly = card('sv1-002', 'Ivysaur', [], { flags: ['normal'] }), documented = card('sv1-003', 'Mew', [v('normal', 835903)]);
   const { file, report } = build([noData, flagsOnly, documented], { 'sv1-003': row(835903) });
   assert.deepEqual(report.counts.en, { cards: 3, single: 1, listed: 0, finishes: 1, none: 1 });
-  assert.equal(lookupPrint(file, 'en', documented, {}, 835903).status, 'single');
+  assert.equal(lookupPrint(file, 'en', documented, {}, row(835903)).status, 'single');
   assert.equal(lookupPrint(file, 'en', flagsOnly).status, 'finishes');
   assert.equal(lookupPrint(file, 'en', noData).status, 'none');
   assert.equal(lookupPrint(file, 'en', noData).pid, null);
@@ -149,9 +149,29 @@ test('conflicting provider evidence is flagged, never resolved: one print and fi
   const shared = buildCard('en', card('sv1-012', 'Mew', [v('normal', 835903), v('reverse', 835903, { foil: 'pokeball' })]), undefined, undefined, lookups);
   assert.ok(shared.flags.includes('shared-product'));
   assert.equal(shared.entry.p[1].f.reverse.q, 'conflict');
+  assert.equal(shared.entry.p[0].f.normal.q, 'confirmed'); // the print the published row prices keeps its standing
   const share = buildCard('en', card('sv1-013', 'Mew', [v('normal', 835903), v('holo', 835903)]), undefined, undefined, lookups);
   assert.equal(share.status, 'single'); // normal and holo of one print on one product: noted, not a conflict
   assert.ok(share.flags.includes('finishes-share-product'));
+});
+
+test('a shared product conflicts only for the prints that differ from the one the published row prices (or by more than a filter)', () => {
+  const c = card('sv1-030', 'Mew', [v('normal', 835903), v('reverse', 835903, { stamps: ['set-logo'] }), v('normal', 835903, { stamps: ['1st-edition'] }), v('normal', 835903, { subtype: 'x' })]);
+  const { entry } = buildCard('en', c, row(835903), undefined, lookups);
+  const q = Object.fromEntries(entry.p.map((p) => [p.x, Object.values(p.f).map((l) => l.q).join()]));
+  assert.deepEqual(q, { '': 'confirmed', '.set-logo': 'conflict', '.1st-edition': 'confirmed', x: 'conflict' });
+  assert.deepEqual(entry.p.find((p) => p.x === '.1st-edition').f.normal.flt, ['firstEd']);
+});
+
+test('a card with an untyped variant is never "single", and a single card has no link for a finish the published row does not list', () => {
+  const untyped = buildCard('en', card('sv1-031', 'Mew', [v(null, 835903)]), row(835903), undefined, lookups);
+  assert.equal(untyped.status, 'listed');
+  assert.deepEqual(Object.keys(untyped.entry.p[0].f), ['unknown']);
+  const holoOnly = card('sv03.5-003', 'Ivysaur', [v('holo', 733598)]);
+  const { file } = build([holoOnly], { 'sv03.5-003': row(733598, 'h') });
+  assert.deepEqual(lookupPrint(file, 'en', holoOnly, { finish: 'holo' }, row(733598, 'h')).link, { cm: 733598, col: null, flt: [] });
+  assert.equal(lookupPrint(file, 'en', holoOnly, { finish: 'reverse' }, row(733598, 'h')).link, null); // no invented reverse
+  assert.equal(lookupPrint(file, 'en', holoOnly, { finish: 'normal' }, null).link, null);
 });
 
 test('a variant without a type has an unknown finish, never a guessed one; a product Cardmarket does not list or of another name is estimated and flagged', () => {
