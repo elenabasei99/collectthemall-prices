@@ -14,7 +14,6 @@ import { norm, productKey } from './cardmarketMatch.mjs';
 
 export const PRINTINGS_VERSION = 1;
 export const PID_PREFIX = 'pk1';
-export const KEEP_GONE_DAYS = 180;
 /** family → languages whose cards use this family's ids. ja: Traditional Chinese reuses the Japanese ids and prices. */
 export const FAMILIES = { en: ['en', 'it'], ja: ['ja', 'zh-tw'] };
 
@@ -222,13 +221,12 @@ export function buildPokemonPrintings({ families, previous = null, aliases = {},
     file.families[family] = { langs: FAMILIES[family], sets: Object.fromEntries(Object.entries(sets).map(([id, s]) => [id, Object.fromEntries(Object.entries(s).filter(([, l]) => l.length).map(([k, l]) => [k, packIds(l)]))])) };
     report.counts[family] = counts;
   }
-  // links of prints the catalogue no longer lists are carried, not lost, for KEEP_GONE_DAYS
+  // links of prints the catalogue no longer lists are carried indefinitely (with the day they were last seen): a saved card may still
+  // point at them, so a provider's mapping is never forgotten. shortcut: the file only grows, prune by hand if it ever gets large
   for (const [key, old] of Object.entries(previous?.prints ?? {})) {
     for (const e of old.p) {
       if (file.prints[key]?.p.some((x) => x.x === e.x)) continue;
-      const since = e.gone ?? today;
-      if ((Date.parse(today) - Date.parse(since)) / 86400000 > KEEP_GONE_DAYS) continue;
-      (file.prints[key] ??= { p: [], ...(old.lg != null ? { lg: old.lg } : {}) }).p.push({ ...e, gone: since });
+      (file.prints[key] ??= { p: [], ...(old.lg != null ? { lg: old.lg } : {}) }).p.push({ ...e, gone: e.gone ?? today });
       const { family, id } = parsePid(`${PID_PREFIX}:${key}`);
       report.gone.push(pidOf(family, id, e.x));
       // a print that appeared on the same card may be its rename: suggested for review, never applied

@@ -197,9 +197,9 @@ test('history is kept: yesterday\'s link stays when today\'s evidence differs (r
   const masterball = next.file.prints['en:sv10.5b-001'].p.find((p) => p.x === '..masterball');
   assert.equal(masterball.gone, '2026-12-16');
   assert.deepEqual(next.report.gone, ['pk1:en:sv10.5b-001:..masterball']);
-  // …until it has been gone for 180 days
-  const later = build([changed, CHARIZARD], legacyRows, { previous: next.file, today: '2027-07-01' });
-  assert.equal(later.file.prints['en:sv10.5b-001'].p.some((p) => p.x === '..masterball'), false);
+  // …and stays, with the day it was last seen, however long it is gone (a saved card may still point at it)
+  const later = build([changed, CHARIZARD], legacyRows, { previous: next.file, today: '2029-07-01' });
+  assert.equal(later.file.prints['en:sv10.5b-001'].p.find((p) => p.x === '..masterball').gone, '2026-12-16');
   // a pin wins over history and evidence
   const pinned = build([changed, CHARIZARD], legacyRows, { previous: first, today: '2026-12-16', pins: { 'pk1:en:sv10.5b-001:..tinsel': { holo: { cm: 5 } } } });
   const p = pinned.file.prints['en:sv10.5b-001'].p.find((e) => e.x === '..tinsel').f.holo;
