@@ -12,6 +12,7 @@ import { checkJapanese, matchProducts } from './cardmarketMatch.mjs';
 import { expansionLabels, onePieceExtras, pokemonExtras } from './cardmarketExtras.mjs';
 import { buildPrintings, catalogue, productCodes, productLookups, readableHistory, readablePrevious } from './printings.mjs';
 import { tmpdir } from 'node:os';
+import { classifyExpansion, expansionReport, kindOfClass } from './expansionClass.mjs';
 
 const CM = 'https://downloads.s3.cardmarket.com/productCatalog';
 const GAMES = { pokemon: 6, onepiece: 18 };
@@ -51,15 +52,8 @@ const CODE = /\(([A-Z]{1,4}\d{0,2}-\d{2,3})\)/;
 export function indexOnePiece(singles, nonsingles) {
   const boxNames = new Map();
   for (const p of nonsingles) boxNames.set(p.idExpansion, [...(boxNames.get(p.idExpansion) ?? []), p.name]);
-  const kindOf = (exp) => {
-    const names = boxNames.get(exp) ?? [];
-    if (names.some((n) => /pre-errata/i.test(n))) return 'skip';
-    // English prints sold only in Asia: a market of their own, not the set's English expansion
-    if (names.length && names.every((n) => /asia region legal/i.test(n))) return 'skip';
-    // Japanese prints: "(Non-English)" boxes, or decks named "(Japanese)" (Ultimate Deck: The Three Brothers (Japanese))
-    if (names.some((n) => /non-english|\(japanese\)/i.test(n))) return 'ja';
-    return 'en';
-  };
+  const classOf = (exp) => classifyExpansion(boxNames.get(exp) ?? []);
+  const kindOf = (exp) => kindOfClass(classOf(exp));
 
   const byExp = new Map();
   for (const p of singles) {
@@ -73,25 +67,31 @@ export function indexOnePiece(singles, nonsingles) {
   // Main expansions per prefix and language: many products with that prefix, and mostly that prefix (count × share).
   // A promo expansion mixing many sets (Japanese DON!! and participation packs: 20 ST01 cards, all special prints) must
   // not win over the set's own (the Japanese Straw Hat Crew deck: 18 ST01 cards, nothing else).
-  const main = new Map();
-  for (const [exp, codes] of byExp) {
-    const kind = kindOf(exp);
-    if (kind === 'skip') continue;
-    const prefixes = new Map();
-    let total = 0;
-    for (const [code, ids] of codes) { prefixes.set(code.split('-')[0], (prefixes.get(code.split('-')[0]) ?? 0) + ids.length); total += ids.length; }
-    // A collection mixing many sets, none a quarter of it (Chinese New Year Red Envelope: 44 codes, 43 cards at most),
-    // stands for none of them; premium boosters are such mixes by nature (The Best: few cards of their own PRB01 code).
-    const mixed = Math.max(0, ...[...prefixes].filter(([p]) => p !== 'P').map(([, n]) => n)) < total / 4; // promo cards (P-…) are no set
-    for (const [prefix, n] of prefixes) {
-      if (prefix === 'P') continue;
-      if (!prefix.startsWith('PRB') && (mixed || (n <= 2 && n / total < 0.05))) continue; // …or holds a stray card or two of it
-      const key = `${prefix}|${kind}`, score = (n * n) / total;
-      const cur = main.get(key);
-      if (!cur || score > cur.score) main.set(key, { exp, n, score });
+  const pickMain = (kindFn) => {
+    const main = new Map();
+    for (const [exp, codes] of byExp) {
+      const kind = kindFn(exp);
+      if (kind === 'skip') continue;
+      const prefixes = new Map();
+      let total = 0;
+      for (const [code, ids] of codes) { prefixes.set(code.split('-')[0], (prefixes.get(code.split('-')[0]) ?? 0) + ids.length); total += ids.length; }
+      // A collection mixing many sets, none a quarter of it (Chinese New Year Red Envelope: 44 codes, 43 cards at most),
+      // stands for none of them; premium boosters are such mixes by nature (The Best: few cards of their own PRB01 code).
+      const mixed = Math.max(0, ...[...prefixes].filter(([p]) => p !== 'P').map(([, n]) => n)) < total / 4; // promo cards (P-…) are no set
+      for (const [prefix, n] of prefixes) {
+        if (prefix === 'P') continue;
+        if (!prefix.startsWith('PRB') && (mixed || (n <= 2 && n / total < 0.05))) continue; // …or holds a stray card or two of it
+        const key = `${prefix}|${kind}`, score = (n * n) / total;
+        const cur = main.get(key);
+        if (!cur || score > cur.score) main.set(key, { exp, n, score });
+      }
     }
-  }
-  return { byExp, main, kindOf };
+  return main;
+  };
+  const main = pickMain(kindOf);
+  // The Asia Region Legal expansions, for the printings only (the legacy output above does not read them): the same rule, kept apart
+  const mainAsia = pickMain((exp) => (classOf(exp) === 'asia' ? 'as' : 'skip'));
+  return { byExp, main, mainAsia, kindOf, classOf };
 }
 
 export function buildOnePiece(singles, nonsingles, guide, index = indexOnePiece(singles, nonsingles)) {
@@ -401,7 +401,7 @@ async function main() {
   for (const langs of Object.values(byId)) for (const r of Object.values(langs)) opCovered.add(r[0]);
   const opBoxes = new Map();
   for (const x of opSealed.products) opBoxes.set(x.idExpansion, [...(opBoxes.get(x.idExpansion) ?? []), x.name]);
-  const opKind = (exp) => ((opBoxes.get(exp) ?? []).some((n) => /non-english|asia/i.test(n)) ? 'ja' : 'en');
+  const opKind = (exp) => (['english', 'pre-errata'].includes(index.classOf(exp)) ? 'en' : 'ja');
   const extras = onePieceExtras(opSingles.products, opGuide.priceGuides, opCovered, opKind, priceRow);
   done('One Piece special versions', { versions: Object.values(extras).reduce((n, l) => n + l.length, 0), codes: Object.keys(extras).length });
   await writeFile(join(OUT, 'onepiece.json'), JSON.stringify({ updated, columns: ['idProduct', 'trend', 'avg30', 'low', 'avg7', 'avg1'], cards: onepiece, reprintSets, byId, extras, extraSets: labelsFor(expansionLabels(opSealed.products), Object.values(extras).flat().map((r) => r[2])) }));
@@ -433,7 +433,9 @@ async function main() {
     const text = JSON.stringify(file);
     await writeFile(join(OUT, 'onepiece-printings-history.json'), JSON.stringify(history)); // first: a ledger that is ahead of the file is harmless
     await writeFile(join(OUT, 'onepiece-printings.json'), text);
-    await writeFile(join(OUT, 'onepiece-printings-report.json'), JSON.stringify({ updated, ...printingsReport }));
+    // how each Cardmarket expansion was classified and why (see expansionClass.mjs), for a person to read
+    const expansions = expansionReport(opSingles.products, opSealed.products, (id) => steadyValue(guidePrice.get(id)), index.classOf, (p) => CODE.exec(p.name)?.[1]);
+    await writeFile(join(OUT, 'onepiece-printings-report.json'), JSON.stringify({ updated, ...printingsReport, expansions }));
     const unavailable = [optcgError && 'OPTCG sets', promosError && 'OPTCG promos'].filter(Boolean);
     if (unavailable.length) keptPart('One Piece printings', `${unavailable.join(' and ')} not read today: links kept, only prices refreshed (${(optcgError ?? promosError).message})`);
     else done('One Piece printings', { printings: Object.keys(file.printings).length, coverage: printingsReport.counts, new: printingsReport.new.length, gone: printingsReport.gone.length, contradictions: printingsReport.contradictions.length, restored: printingsReport.restored.length, collisions: printingsReport.collisions.length, bytes: text.length });

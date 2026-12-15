@@ -85,13 +85,13 @@ test('confirmed, estimated and unmatched are told apart, per language and catego
   const ranked = ['op1:OP-01:OP01-120', PARALLEL, MANGA].map((pid) => P(file, pid).en);
   assert.deepEqual(ranked.map((m) => m.p), [20, 21, 22]);
   assert.ok(ranked.every((m) => m.q === 'estimated' && m.m === 'rank'));
-  // the Japanese products of that code are NOT paired from the English ranking, though they would line up perfectly
-  assert.equal(P(file, 'op1:OP-01:OP01-120').ja, undefined);
-  assert.ok(report.unmatched.some((u) => u.pid === 'op1:OP-01:OP01-120' && u.lang === 'ja' && /Japanese/.test(u.why)));
+  // standard and alternate printings of a set's own code may be rank-paired in the Japanese market too, only as estimates that name their evidence
+  const jaRanked = ['op1:OP-01:OP01-120', PARALLEL, MANGA].map((pid) => P(file, pid).ja);
+  assert.deepEqual(jaRanked.map((m) => [m.p, m.q, m.m, m.ev]), [[23, 'estimated', 'rank', 'usd'], [24, 'estimated', 'rank', 'usd'], [25, 'estimated', 'rank', 'usd']]);
   assert.equal(report.counts.en.standard.confirmed, 1);
   assert.equal(report.counts.en.standard.estimated, 1);
   assert.equal(report.counts.en.alternate.estimated, 2);
-  assert.equal(report.counts.ja.alternate.unmatched, 2);
+  assert.equal(report.counts.ja.alternate.estimated, 2);
 });
 
 test('promos and reprints that are not one-to-one stay unlinked; OPTCG USD is only a reference', () => {
@@ -101,7 +101,8 @@ test('promos and reprints that are not one-to-one stay unlinked; OPTCG USD is on
   for (const [, p] of promos) { assert.equal(p.en, undefined); assert.equal(p.ja, undefined); }
   assert.equal(P(file, TROPHY).usd, 1525);
   assert.equal(P(file, 'op1:PROMO:P-001:winner').usd, null); // OPTCG's 0 is no price
-  assert.ok(report.unmatched.filter((u) => u.cat === 'promo').every((u) => /not one-to-one|Japanese/.test(u.why)));
+  assert.ok(report.unmatched.filter((u) => u.cat === 'promo').every((u) => /not one-to-one/.test(u.why)));
+  assert.ok(report.unmatched.some((u) => u.cat === 'promo' && u.lang === 'ja' && /no rank pairing for promos and reprints/.test(u.why)));
   // a promo that is the only one of its code with one extra product: an estimate, never a confirmation
   const b = BASE();
   const w = { ...b, singles: [...b.singles, single(60, 'OP09-077', 1), single(61, 'OP09-077', 4), ...[1, 2, 3, 4, 5].map((n) => single(80 + n, `OP09-00${n}`, 1))], guide: [...b.guide, g(60, 0.2), g(61, 21)],
@@ -306,8 +307,9 @@ test('the file keeps the OPTCG record, links with their evidence, and stays smal
   const { file } = run(BASE());
   assert.equal(file.version, 1);
   const p = P(file, PARALLEL);
-  assert.deepEqual(Object.keys(p).sort(), ['cat', 'en', 'first', 'img', 'name', 'seen', 'usd']);
+  assert.deepEqual(Object.keys(p).sort(), ['cat', 'en', 'first', 'img', 'ja', 'name', 'seen', 'usd']);
   assert.deepEqual(Object.keys(p.en).sort(), ['m', 'p', 'q', 'r', 'since']);
+  assert.deepEqual(Object.keys(p.ja).sort(), ['ev', 'm', 'p', 'q', 'r', 'since']);
   assert.ok(JSON.stringify(file).length < 4000);
 });
 
@@ -356,7 +358,7 @@ test('a printing that comes back takes its old product again, never one that is 
   // back in OPTCG, with a new file that has lost the old link (the ledger remembers)
   const back = run({ ...BASE(), previous: clone(gone.file), history: clone(gone.history), today: '2026-12-17' });
   assert.deepEqual([P(back.file, MANGA).en.p, P(back.file, MANGA).en.m, P(back.file, MANGA).en.q], [22, 'restored', 'estimated']);
-  assert.equal(back.report.restored.length, 1);
+  assert.deepEqual(back.report.restored.filter((x) => x.includes(MANGA)).map((x) => x.split(' ')[1]), ['en', 'ja']);
   // the product is taken by another printing's pin: not restored
   const taken = run({ ...BASE(), previous: clone(gone.file), history: clone(gone.history), pins: { [PARALLEL]: { en: 22 } }, today: '2026-12-17' });
   assert.equal(P(taken.file, MANGA).en, undefined);
@@ -385,4 +387,69 @@ test('the ids are the ones the app makes (shared golden list, also checked by th
   for (const r of records) assert.equal(pidOf(r, !r.set_id.includes('-')), r.pid, r.card_name);
   // and the app's rule for a promo (a set id with no hyphen) is the same as the list it came from
   assert.ok(records.some((r) => r.pid.startsWith('op1:PROMO:')) && records.some((r) => !r.pid.startsWith('op1:PROMO:')));
+});
+
+// ---- Japanese and Asia markets (Phase 2A-4)
+import { rankPairMarket } from './printings.mjs';
+const NON_ASIA = [...NON, { idExpansion: 20, name: 'New Set Booster' }, { idExpansion: 21, name: 'New Set Booster (Asia Region Legal)' }, { idExpansion: 22, name: 'Other Booster (Asia Region Lega)' }, { idExpansion: 23, name: 'Other Booster' }];
+const asiaWorld = (extra = {}) => ({
+  singles: [single(300, 'OP20-001', 20), single(301, 'OP20-001', 20), single(302, 'OP20-001', 21), single(303, 'OP20-001', 21),
+    single(310, 'OP21-001', 23), single(311, 'OP21-001', 22)],
+  guide: [g(300, 2), g(301, 40), g(302, 1), g(303, 18), g(310, 5), g(311, 3)],
+  sets: { 'OP-20': [opt('OP-20', 'OP20-001', 'OP20-001', 'Hero', 3), opt('OP-20', 'OP20-001', 'OP20-001_p1', 'Hero (Parallel)', 45)], 'OP-21': [opt('OP-21', 'OP21-001', 'OP21-001', 'Other', 6)] },
+  nonsingles: NON_ASIA, ...extra,
+});
+
+test('Asia Region Legal products go to their own slot, flagged apart from the Non-English (ja) market', () => {
+  const { file, report } = run(asiaWorld());
+  const hero = P(file, 'op1:OP-20:OP20-001'), par = P(file, 'op1:OP-20:OP20-001_p1:parallel');
+  assert.deepEqual([hero.en.p, par.en.p], [300, 301]);
+  assert.equal(hero.ja, undefined); // no Non-English expansion for this set: Asia is not quietly called Japanese
+  assert.deepEqual([hero.as.p, par.as.p, hero.as.q, hero.as.m, hero.as.ev], [302, 303, 'estimated', 'rank', 'usd']);
+  // Cardmarket's spelling mistake ("Lega") does not turn an Asia expansion into an English one
+  assert.deepEqual([P(file, 'op1:OP-21:OP21-001').en.p, P(file, 'op1:OP-21:OP21-001').as.p], [310, 311]);
+  // no Asia expansion at all is not reported as a gap
+  const none = run(BASE());
+  assert.equal(none.report.counts.as, undefined);
+  assert.ok(none.report.unmatched.every((u) => u.lang !== 'as'));
+  assert.equal(report.counts.as.standard.estimated, 2);
+});
+
+test('a link that exists is never replaced by a new rank pairing, and a pin still wins', () => {
+  const day1 = run(asiaWorld());
+  // the Asia products' prices cross today: a fresh pairing would swap them, the frozen links stay
+  const crossed = asiaWorld(); crossed.guide = crossed.guide.map((x) => (x.idProduct === 302 ? g(302, 20) : x.idProduct === 303 ? g(303, 1) : x));
+  const d2 = run({ ...crossed, previous: clone(day1.file), history: clone(day1.history), today: '2026-12-15' });
+  assert.deepEqual([P(d2.file, 'op1:OP-20:OP20-001').as.p, P(d2.file, 'op1:OP-20:OP20-001_p1:parallel').as.p], [302, 303]);
+  const pinned = run({ ...asiaWorld(), pins: { 'op1:OP-20:OP20-001': { as: 303 } } });
+  assert.deepEqual([P(pinned.file, 'op1:OP-20:OP20-001').as.p, P(pinned.file, 'op1:OP-20:OP20-001').as.q], [303, 'confirmed']);
+});
+
+test('no rank pairing in the Japanese market for promos or reprints, even when the counts are equal', () => {
+  const w = { singles: [single(400, 'OP01-050', 1), single(401, 'OP01-050', 2), single(402, 'OP01-050', 2)], guide: [g(400, 3), g(401, 2), g(402, 20)],
+    sets: { 'OP-01': [opt('OP-01', 'OP01-050', 'OP01-050', 'Card', 3)], 'PRB-01': [opt('PRB-01', 'OP01-050', 'OP01-050_p1', 'Card (Reprint)', 9), opt('PRB-01', 'OP01-050', 'OP01-050_p2', 'Card (Reprint) (SP)', 90)] } };
+  const { file } = run(w);
+  assert.equal(P(file, 'op1:PRB-01:OP01-050_p1:reprint').ja, undefined);
+  assert.equal(P(file, 'op1:PRB-01:OP01-050_p2:reprint-sp').ja, undefined);
+});
+
+test('rankPairMarket: USD evidence, cross-market evidence, and the English order as a veto', () => {
+  const pr = (pid, usd) => ({ pid, usd });
+  const eur = (x) => (id) => x[id];
+  const a = pr('a', 4), b = pr('b', 60), c = pr('c', 1000);
+  // within 4x of USD: accepted on USD alone
+  assert.equal(rankPairMarket([a, b, c], [1, 2, 3], eur({ 1: 3, 2: 50, 3: 900 })).ev, 'usd');
+  // a market at about a tenth of USD: far from USD, consistent with itself, and the English products order the same way
+  const cheap = eur({ 1: 0.4, 2: 6, 3: 100 });
+  assert.equal(rankPairMarket([a, b, c], [1, 2, 3], cheap).why, 'prices far from OPTCG and no English products to check the order');
+  const r = rankPairMarket([a, b, c], [1, 2, 3], cheap, (pid) => ({ a: 3, b: 50, c: 900 })[pid]);
+  assert.equal(r.ev, 'cross-market');
+  assert.deepEqual(r.pairs.map(([p, id]) => [p.pid, id]), [['a', 1], ['b', 2], ['c', 3]]);
+  // the English products order the printings the other way: vetoed, even when the USD gate would pass
+  assert.match(rankPairMarket([a, b, c], [1, 2, 3], eur({ 1: 3, 2: 50, 3: 900 }), (pid) => ({ a: 50, b: 3, c: 900 })[pid]).why, /English products order/);
+  // prices too close on either side
+  assert.match(rankPairMarket([a, pr('b', 4.5)], [1, 2], eur({ 1: 3, 2: 50 })).why, /too close/);
+  assert.match(rankPairMarket([a, b], [1], eur({ 1: 3 })).why, /counts/);
+  // a market whose spread is not its own level (one pair far off the rest): refused
+  assert.match(rankPairMarket([a, b, c], [1, 2, 3], eur({ 1: 0.4, 2: 6, 3: 3000 }), (pid) => ({ a: 3, b: 50, c: 900 })[pid]).why, /too far apart/);
 });

@@ -17,7 +17,10 @@ export const KEEP_LOST_DAYS = 30;
 export const RANK_RATIO = 4;
 export const RANK_SEPARATION = 1.25;
 
-const LANGS = ['en', 'ja'];
+// en: English print. ja: the "Non-English" print (Cardmarket does not say the language). as: the "Asia Region Legal" print:
+// the same Asian market by every sign we have (see expansionClass.mjs) but not proven Japanese, so it is kept in its own slot
+// and every consumer must show it as language-uncertain.
+const LANGS = ['en', 'ja', 'as'];
 const num = (x) => (typeof x === 'number' && x > 0 ? Math.round(x * 100) / 100 : null);
 const CODE = /\(([A-Z]{1,4}\d{0,2}-\d{2,3})\)/; // as in build.mjs: Cardmarket names end in the card code
 const pidSetKey = (pid) => pid.split(':')[1];
@@ -86,16 +89,17 @@ export function catalogue({ sets, promos, reviews = {} }) {
 
 /**
  * Cardmarket products by card code and language, from the index the legacy build uses (`byExp` and `kindOf` of
- * indexOnePiece, `main` for a set's own expansion):
+ * indexOnePiece, `main` for a set's own expansion, `mainAsia` the same for Asia Region Legal expansions, language `as`):
  *  own(code, lang)            the set's own expansion's products of that code
  *  reprint(setKey, code, l)   the reprinting set's expansions' products (as buildReprints does)
  *  all(code, lang)            every English / Japanese product with that code
  */
 export function productLookups(index) {
-  const { byExp, main, kindOf } = index;
-  const all = { en: new Map(), ja: new Map() };
+  const { byExp, kindOf } = index;
+  const main = new Map([...index.main, ...(index.mainAsia ?? [])]);
+  const all = { en: new Map(), ja: new Map(), as: new Map() };
   for (const [exp, codes] of byExp) {
-    const kind = kindOf(exp);
+    const kind = index.classOf?.(exp) === 'asia' ? 'as' : kindOf(exp);
     if (kind === 'skip') continue;
     for (const [code, ids] of codes) all[kind].set(code, [...(all[kind].get(code) ?? []), ...ids]);
   }
@@ -118,6 +122,36 @@ export function rankPair(printings, products, eurOf) {
   if (!apart(ps) || !apart(qs)) return null;
   if (ps.some((x, i) => Math.max(x.v, qs[i].v) / Math.min(x.v, qs[i].v) > RANK_RATIO)) return null;
   return ps.map((x, i) => [x.p, qs[i].id]);
+}
+
+/**
+ * Rank pairing for the non-English (ja) and Asia (as) markets. OPTCG's USD says which printing is dearer, not how dear in
+ * a market of its own, so besides the separation gate on both sides one of two kinds of evidence is needed:
+ *  - 'usd': every pair is within RANK_RATIO of its USD, as for English; or
+ *  - 'cross-market': the pairs are within RANK_RATIO of each other's ratio (the market sells at its own level), and every
+ *    printing's linked English product orders the printings the same way, clearly separated.
+ * Whenever every printing has an English product, a disagreeing order vetoes the pairing in both cases.
+ * @param enEurOf  pid → price of the printing's English product, or null
+ * @returns {{ pairs, ev } | { why }}
+ */
+export function rankPairMarket(printings, products, eurOf, enEurOf = () => null) {
+  if (printings.length !== products.length || !printings.length) return { why: 'counts differ' };
+  const ps = printings.map((p) => ({ p, v: p.usd })).sort((a, b) => a.v - b.v || a.p.pid.localeCompare(b.p.pid));
+  const qs = products.map((id) => ({ id, v: eurOf(id) })).sort((a, b) => a.v - b.v || a.id - b.id);
+  if (ps.some((x) => !x.v) || qs.some((x) => !x.v)) return { why: 'a price is missing' };
+  const apart = (xs) => xs.every((x, i) => i === 0 || x.v / xs[i - 1].v >= RANK_SEPARATION);
+  if (!apart(ps) || !apart(qs)) return { why: 'prices too close to pair' };
+  const pairs = ps.map((x, i) => [x.p, qs[i].id]);
+  const en = ps.map((x) => enEurOf(x.p.pid));
+  const haveEn = en.every((v) => v);
+  if (haveEn && en.some((v, i) => i && v < en[i - 1])) return { why: 'the English products order the printings differently' };
+  const ratio = (x, y) => Math.max(x, y) / Math.min(x, y);
+  if (ps.every((x, i) => ratio(x.v, qs[i].v) <= RANK_RATIO)) return { pairs, ev: 'usd' };
+  const ks = ps.map((x, i) => qs[i].v / x.v).sort((a, b) => a - b), k = ks[ks.length >> 1];
+  if (!ps.every((x, i) => ratio(qs[i].v / x.v, k) <= RANK_RATIO)) return { why: 'prices too far apart to pair' };
+  if (!haveEn) return { why: 'prices far from OPTCG and no English products to check the order' };
+  if (!apart(en.map((v) => ({ v })))) return { why: 'the English products do not separate the printings' };
+  return { pairs, ev: 'cross-market' };
 }
 
 export const HISTORY_VERSION = 1;
@@ -216,8 +250,8 @@ export function buildPrintings({ catalog, lookups, products, guide, previous = n
   }
 
   // --- pins win over everything; a product pinned to two printings is refused for both
-  const claimed = { en: new Map(), ja: new Map() };
-  const wanted = { en: new Map(), ja: new Map() };
+  const claimed = Object.fromEntries(LANGS.map((l) => [l, new Map()]));
+  const wanted = Object.fromEntries(LANGS.map((l) => [l, new Map()]));
   for (const pid of Object.keys(pins).sort()) {
     const target = out.has(pid) ? pid : aliasTo.get(pid);
     if (!target) { report.orphanPins.push(pid); continue; }
@@ -261,10 +295,10 @@ export function buildPrintings({ catalog, lookups, products, guide, previous = n
   }
 
   // --- printings OPTCG didn't give today: carried with their links; aged only when their source was readable today
-  const held = { en: 0, ja: 0 };
+  const held = Object.fromEntries(LANGS.map((l) => [l, 0]));
   for (const pid of Object.keys(prev).sort()) {
     if (out.has(pid) || aliasTo.has(pid)) continue;
-    const { en: _en, ja: _ja, ...b } = prev[pid];
+    const { en: _en, ja: _ja, as: _as, ...b } = prev[pid];
     const readable = catalog.ok.has(pidSetKey(pid));
     const gone = readable ? (b.gone ?? today) : b.gone;
     if (gone && daysBetween(gone, today) > KEEP_GONE_DAYS && !pins[pid]) { report.dropped.push(pid); continue; }
@@ -312,19 +346,24 @@ export function buildPrintings({ catalog, lookups, products, guide, previous = n
       if (!open.length) continue;
       const free = full.filter((id) => !claimed[l].has(id));
       const reason = (r) => open.forEach((p) => why.set(`${p.pid}|${l}`, r));
-      let pairs = null, how = null, q = 'estimated';
+      let pairs = null, how = null, q = 'estimated', ev = null;
       if (list.some((p) => p.collision)) reason('duplicate OPTCG listing, not reviewed');
-      else if (!full.length) reason('no Cardmarket product for this code');
+      else if (!full.length) { if (l !== 'as') reason('no Cardmarket product for this code'); } // most sets have no Asia Region Legal expansion: not a gap
       else if (list.length === 1 && full.length === 1 && free.length === 1) {
         // one printing and one product in a set's own or reprinting expansion is structure, not a guess; Japanese
         // and promo links rest on a catalogue that is English or not event-specific
         pairs = [[open[0], full[0]]]; how = 'sole';
         if (l === 'en' && category !== 'promo') q = 'confirmed';
-      } else if (l === 'ja') reason(`Japanese: ${list.length} printing(s), ${full.length} product(s), no safe evidence`);
-      else if (category === 'promo' || category === 'reprint') reason(`${category} not one-to-one: ${list.length} printing(s), ${full.length} product(s)`);
+      } else if (category === 'promo' || category === 'reprint') reason(`${category} not one-to-one: ${list.length} printing(s), ${full.length} product(s)${l === 'en' ? '' : ' (no rank pairing for promos and reprints)'}`);
       else if (open.length !== free.length) reason(`count differs: ${open.length} printing(s), ${free.length} free product(s)${held[l] ? ' (some products are held by printings OPTCG no longer lists)' : ''}`);
-      else { pairs = rankPair(open, free, eurOf); how = 'rank'; if (!pairs) reason('prices too close or too far apart to pair'); }
-      for (const [p, id] of pairs ?? []) { out.get(p.pid).links[l] = { p: id, q, m: how, since: today }; claimed[l].set(id, p.pid); why.delete(`${p.pid}|${l}`); }
+      else if (l === 'en') { pairs = rankPair(open, free, eurOf); how = 'rank'; if (!pairs) reason('prices too close or too far apart to pair'); }
+      else {
+        // ja / as, standard and alternate printings of a set's own code only: OPTCG's USD is an English-market price, so the
+        // pairing needs more than the English gate (see rankPairMarket); the link says which evidence carried it
+        const r = rankPairMarket(open, free, eurOf, (pid) => { const m = out.get(pid).links.en; return m && !m.lost ? eurOf(m.p) : null; });
+        if (r.pairs) { pairs = r.pairs; how = 'rank'; ev = r.ev; } else reason(`${l === 'ja' ? 'Japanese' : 'Asia'}: ${r.why}`);
+      }
+      for (const [p, id] of pairs ?? []) { out.get(p.pid).links[l] = { p: id, q, m: how, ...(ev ? { ev } : {}), since: today }; claimed[l].set(id, p.pid); why.delete(`${p.pid}|${l}`); }
     }
   }
 
@@ -333,7 +372,7 @@ export function buildPrintings({ catalog, lookups, products, guide, previous = n
   for (const pid of [...out.keys()].sort()) {
     const { links, ...rest } = out.get(pid);
     const ls = {};
-    for (const l of LANGS) if (links[l]) ls[l] = { p: links[l].p, q: links[l].q, m: links[l].m, since: links[l].since, ...(links[l].lost ? { lost: links[l].lost } : {}), r: rowOf(links[l].p) };
+    for (const l of LANGS) if (links[l]) ls[l] = { p: links[l].p, q: links[l].q, m: links[l].m, ...(links[l].ev ? { ev: links[l].ev } : {}), since: links[l].since, ...(links[l].lost ? { lost: links[l].lost } : {}), r: rowOf(links[l].p) };
     printings[pid] = { ...rest, ...ls };
   }
 
@@ -345,16 +384,17 @@ export function buildPrintings({ catalog, lookups, products, guide, previous = n
     if (r.gone) continue;
     if (r.collision) { bump('both', r.cat, 'collision'); continue; }
     for (const l of LANGS) {
+      if (l === 'as' && !r.as && !why.has(`${pid}|as`)) continue; // no Asia Region Legal product for it: nothing to report
       bump(l, r.cat, r[l] ? r[l].q : 'unmatched');
       if (!r[l]) report.unmatched.push({ pid, lang: l, cat: r.cat, usd: r.usd, why: why.get(`${pid}|${l}`) ?? 'not matched', ...(prio.has(pid) ? { priority: true } : {}) });
     }
   }
   report.unmatched.sort((a, b) => (b.priority ? 1 : 0) - (a.priority ? 1 : 0) || (b.usd ?? 0) - (a.usd ?? 0) || a.pid.localeCompare(b.pid) || a.lang.localeCompare(b.lang));
   report.contradictions = contradictions(printings, eurOf);
-  const ledger = nextHistory({ history, printings, retired: report.dropped.map((pid) => ({ pid, ...(({ en, ja, ...b }) => b)(prev[pid]) })), aliases: { ...aliases }, today, updated });
+  const ledger = nextHistory({ history, printings, retired: report.dropped.map((pid) => ({ pid, ...(({ en, ja, as, ...b }) => b)(prev[pid]) })), aliases: { ...aliases }, today, updated });
   const file = {
     version: PRINTINGS_VERSION, updated,
-    columns: { link: '{p: idProduct, q: confirmed|estimated, m: pin|sole|rank, since, r: [trend, avg30, low, avg7, avg1] in EUR}', usd: "OPTCG's market price in USD: a reference, never a valuation" },
+    columns: { link: '{p: idProduct, q: confirmed|estimated, m: pin|sole|rank, ev: usd|cross-market (rank only), since, r: [trend, avg30, low, avg7, avg1] in EUR}. Slots: en English; ja the Non-English print (language not stated by Cardmarket); as the Asia Region Legal print, language NOT proven: always show it as uncertain, never as Japanese', usd: "OPTCG's market price in USD: a reference, never a valuation" },
     aliases: Object.fromEntries([...aliasTo].filter(([, to]) => out.has(to))),
     printings,
   };
