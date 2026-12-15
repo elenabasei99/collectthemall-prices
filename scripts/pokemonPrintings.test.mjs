@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildCard, buildPokemonPrintings, compactFile, lookupPrint, packIds, parsePid, parseVariants, pidOf, slugOf, unpackIds } from './pokemonPrintings.mjs';
+import { buildCard, buildPokemonPrintings, buildProductPrices, checkComplete, compactFile, manifestOf, productsOf, lookupPrint, packIds, parsePid, parseVariants, pidOf, slugOf, unpackIds } from './pokemonPrintings.mjs';
 
 // Cardmarket's catalogue and guide for the fixtures: product → name and (normal, holo) prices
 const PRODUCTS = { 273699: 'Charizard', 660224: 'Charizard', 273753: 'Pikachu', 660169: 'Pikachu', 660170: 'Pikachu', 275586: 'Pikachu', 362859: 'Pikachu',
@@ -257,4 +257,38 @@ test('ids of a set pack into ranges and come back as they were', () => {
   assert.ok(packed.length < ids.length);
   assert.deepEqual(unpackIds(packed).sort(), [...ids].sort());
   assert.deepEqual(unpackIds(packIds(['1', '2', '3', '9'])), ['1', '2', '3', '9']);
+});
+
+test('the manifest is counted from the file itself, and the file carries its build', () => {
+  const { file } = build([CHARIZARD, MEW, MEWTWO], legacyRows, { built: '2026-12-15T05:00:00Z' });
+  assert.equal(file.build, '2026-12-15T05:00:00Z');
+  assert.deepEqual(file.check.en, { sets: 3, cards: 3, listed: 3, entries: 3 });
+  assert.deepEqual(manifestOf(compactFile(file)), file.check); // the published (compact) file adds up the same
+  // a file cut off anywhere no longer adds up to its own manifest
+  const cut = { ...file, prints: { 'en:base1-4': file.prints['en:base1-4'] } };
+  assert.notDeepEqual(manifestOf(cut), file.check);
+});
+
+test('a file far below the real one, or far below yesterday\'s, is refused (yesterday\'s file is kept)', () => {
+  const small = build([CHARIZARD], legacyRows).file;
+  assert.throws(() => checkComplete(small, null), /only 1 cards/);
+  const big = (en, ja) => ({ check: { en: { cards: en }, ja: { cards: ja } } });
+  assert.doesNotThrow(() => checkComplete(big(24000, 18600), big(24100, 18660)));
+  assert.doesNotThrow(() => checkComplete(big(24000, 18600), null));
+  assert.throws(() => checkComplete(big(22000, 18600), big(24100, 18660)), /en: 22000 cards, 24100 yesterday/); // above the floor, but 8.7% fewer
+});
+
+test('the product price file: one row for every product a link, its second product or today\'s evidence names; a product Cardmarket gives no entry has a row of nulls', () => {
+  const { file } = build([BULBASAUR, MEW], legacyRows, { built: 'B1' });
+  file.prints['en:sv10.5b-001'].p[0].f.normal.today = 999; // history-changed: today's product
+  const products = productsOf(file);
+  assert.ok([733596, 720365, 794908, 835903, 836667, 836259, 836269, 999].every((id) => products.has(id)));
+  const guide = new Map([[733596, { trend: 0.19, avg30: 0.2, 'trend-holo': 0.42, 'avg30-holo': 0.4, avg7: 0.18, avg1: 0.17, 'avg7-holo': 0.41 }], [720365, { trend: 74.69, avg30: 70 }]]);
+  const out = buildProductPrices(file, guide, '2026-12-15');
+  assert.equal(out.build, 'B1'); // the printings file's build: a reader pairs the two files by it
+  assert.equal(out.count, out.rows.length);
+  assert.deepEqual(out.rows.find((r) => r[0] === 733596), [733596, 0.19, 0.2, 0.42, 0.4, 0.18, 0.17, 0.41]);
+  assert.deepEqual(out.rows.find((r) => r[0] === 720365), [720365, 74.69, 70, null, null, null, null, null]);
+  assert.deepEqual(out.rows.find((r) => r[0] === 999), [999, null, null, null, null, null, null, null]);
+  assert.equal(out.rows.length, new Set(out.rows.map((r) => r[0])).size); // distinct
 });

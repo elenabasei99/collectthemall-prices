@@ -7,7 +7,7 @@ import { buildJapanese, downloadJapanese } from './pokemonJa.mjs';
 import { downloadEnglish, matchEnglishImages } from './pokemonImages.mjs';
 import { buildReleaseDates, downloadReleaseSources } from './releaseDates.mjs';
 import { downloadOnePieceGroups, matchOnePieceImages } from './onepieceImages.mjs';
-import { buildPokemonPrintings, compactFile, parseVariants, readablePrevious as readablePokemonPrintings } from './pokemonPrintings.mjs';
+import { buildPokemonPrintings, buildProductPrices, checkComplete, compactFile, parseVariants, readablePrevious as readablePokemonPrintings } from './pokemonPrintings.mjs';
 import { cloneTcgdex, priceCards, readDataFolder, tcgplayerVersions, versionsOfCode, withVersions } from './tcgdexPrices.mjs';
 import { checkJapanese, matchProducts } from './cardmarketMatch.mjs';
 import { expansionLabels, onePieceExtras, pokemonExtras } from './cardmarketExtras.mjs';
@@ -589,8 +589,9 @@ async function main() {
     };
     const { file, report } = buildPokemonPrintings({
       families, previous, lookups, aliases: (await read('pokemonPrintingAliases.json')).aliases, pins: (await read('pokemonPrintingPins.json')).pins,
-      today: new Date().toISOString().slice(0, 10), updated,
+      today: new Date().toISOString().slice(0, 10), updated, built: BUILT,
     });
+    checkComplete(file, previous);
     if (report.pidCollisions.length) throw new Error(`${report.pidCollisions.length} printing ids collide (${report.pidCollisions[0].join(' / ')}): not published`);
     if (Object.keys(file.prints).length < 1000) throw new Error(`only ${Object.keys(file.prints).length} cards with printings`);
     const text = JSON.stringify(compactFile(file));
@@ -600,6 +601,15 @@ async function main() {
     await writeFile(join(OUT, 'pokemon', 'pokemon-printings-report.json'), JSON.stringify({ updated, ...summary, flagged }));
     console.log(`Pokémon printings: ${Object.keys(file.prints).length} cards listed, ${text.length} bytes; ${JSON.stringify(report.counts)}; flags ${JSON.stringify(report.flags)}`);
     done('Pokémon printings', { listed: Object.keys(file.prints).length, counts: report.counts, flags: report.flags, bytes: text.length });
+    // the price rows of the products those printings point at (nothing in the app prices by print yet: read by the Settings review only)
+    try {
+      const prices = JSON.stringify(buildProductPrices(file, guideOf, updated));
+      await writeFile(join(OUT, 'pokemon', 'pokemon-printing-prices.json'), prices);
+      console.log(`Pokémon printing prices: ${prices.length} bytes`);
+      done('Pokémon printing prices', { products: JSON.parse(prices).count, bytes: prices.length });
+    } catch (err) {
+      keptPart('Pokémon printing prices', err);
+    }
   } catch (err) {
     keptPart('Pokémon printings', err);
   }
@@ -665,7 +675,7 @@ async function main() {
   }
   await writeFile(join(OUT, 'meta.json'), JSON.stringify({
     updated, built: new Date().toISOString(), onepieceCards: Object.keys(onepiece).length, reprintVersions: Object.keys(byId).length,
-    sealedProducts: sealed.length, allPartsUpdated: Object.entries(parts).every(([name, x]) => x.ok || name === 'One Piece printings' || name === 'Pokémon printings'), parts, // printings: nothing reads them yet, so their failure must not raise the app's "prices partly old" notice
+    sealedProducts: sealed.length, allPartsUpdated: Object.entries(parts).every(([name, x]) => x.ok || name === 'One Piece printings' || name === 'Pokémon printings' || name === 'Pokémon printing prices'), parts, // printings: nothing reads them yet, so their failure must not raise the app's "prices partly old" notice
   }, null, 2) + '\n');
   console.log(`Prices of ${updated}: ${Object.keys(onepiece).length} One Piece cards, ${sealed.length} sealed products.`);
 }

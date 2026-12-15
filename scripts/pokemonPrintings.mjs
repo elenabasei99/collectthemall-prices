@@ -184,8 +184,9 @@ export function buildCard(family, card, legacy, previous, lookups, pins = {}, al
  * previous: yesterday's file (or null); aliases: { oldPid: newPid } (reviewed); pins: { pid: { finish: { cm, col? } } };
  * lookups as in buildCard; today / updated: dates. Returns { file, report }; `report.pidCollisions` must be empty.
  */
-export function buildPokemonPrintings({ families, previous = null, aliases = {}, pins = {}, lookups, today, updated }) {
-  const file = { version: PRINTINGS_VERSION, updated, families: {}, prints: {} };
+export function buildPokemonPrintings({ families, previous = null, aliases = {}, pins = {}, lookups, today, updated, built = updated }) {
+  // `build` ties the file to the product price file published with it; `check` is its own manifest (see `manifestOf`), filled in at the end
+  const file = { version: PRINTINGS_VERSION, updated, build: built, families: {}, prints: {} };
   const report = { counts: {}, flags: {}, flagged: {}, pidCollisions: [], aliasesApplied: [], suggestedAliases: [], gone: [], legacyMismatch: [], firstEdition: { mapped: 0, ambiguous: 0, noStamp: 0 } };
   const seen = new Map(); // lower-cased pid → pid
   for (const [family, { cards, legacy }] of Object.entries(families)) {
@@ -233,7 +234,58 @@ export function buildPokemonPrintings({ families, previous = null, aliases = {},
       for (const n of file.prints[key].p) if (!n.gone && !old.p.some((o) => o.x === n.x)) report.suggestedAliases.push([pidOf(family, id, e.x), pidOf(family, id, n.x)]);
     }
   }
+  file.check = manifestOf(file);
   return { file, report };
+}
+
+/**
+ * What a whole file holds, counted from the file itself: per catalogue family its sets, its cards (every id of every status list),
+ * the cards with their own entry (`listed`) and the entries stored. The build writes it into the file and a reader recounts: a file
+ * cut off anywhere, or one from another build than its price file, no longer adds up.
+ */
+export function manifestOf(file) {
+  const out = {};
+  for (const [family, { sets }] of Object.entries(file.families)) {
+    const n = (k) => Object.values(sets).reduce((t, lists) => t + unpackIds(lists[k] ?? []).length, 0);
+    out[family] = { sets: Object.keys(sets).length, cards: n('s') + n('l') + n('f') + n('n'), listed: n('l'), entries: Object.keys(file.prints).filter((k) => k.startsWith(`${family}:`)).length };
+  }
+  return out;
+}
+
+/** The smallest a real file can be, per family, taken from the first real build (en 24,021 cards, ja 18,660): a small, self-consistent file must not pass. */
+export const MIN_CARDS = { en: 20000, ja: 15000 };
+/** A family may not lose more than this share of its cards from one build to the next. */
+export const MAX_DROP = 0.05;
+
+/** Refuses a file that is far smaller than the real one, or than yesterday's (throws: the caller keeps yesterday's file). */
+export function checkComplete(file, previous) {
+  for (const [family, min] of Object.entries(MIN_CARDS)) {
+    const now = file.check?.[family]?.cards ?? 0;
+    if (now < min) throw new Error(`${family}: only ${now} cards in the printings (at least ${min} expected)`);
+    const before = previous?.check?.[family]?.cards;
+    if (before && now < before * (1 - MAX_DROP)) throw new Error(`${family}: ${now} cards, ${before} yesterday (more than ${MAX_DROP * 100}% fewer)`);
+  }
+}
+
+export const PRODUCT_PRICES_VERSION = 1;
+const price = (x) => (typeof x === 'number' && x > 0 ? Math.round(x * 100) / 100 : null);
+/** Every Cardmarket product the printings point at: a link's product, its second product (`alt`) and the one today's evidence names (`today`). */
+export function productsOf(file) {
+  const out = new Set();
+  for (const e of Object.values(file.prints)) for (const p of e.p) for (const l of Object.values(p.f)) for (const x of [l.cm, ...(l.alt ?? []), l.today]) if (x != null) out.add(x);
+  return out;
+}
+/**
+ * The price rows of those products, from Cardmarket's guide: [idProduct, trend, avg30, trendHolo, avg30Holo, avg7, avg1, avg7Holo].
+ * A product the guide has no entry for still gets a row, of nulls: "Cardmarket gives it no price" is then told apart from "not published".
+ * `build` is the printings file's, so a reader can tell that two cached files belong together; `count` lets it see a cut-off one.
+ */
+export function buildProductPrices(file, guideOf, updated) {
+  const rows = [...productsOf(file)].sort((a, b) => a - b).map((id) => {
+    const g = guideOf.get(id);
+    return [id, price(g?.trend), price(g?.avg30), price(g?.['trend-holo']), price(g?.['avg30-holo']), price(g?.avg7), price(g?.avg1), price(g?.['avg7-holo'])];
+  });
+  return { version: PRODUCT_PRICES_VERSION, updated, build: file.build, columns: ['idProduct', 'trend', 'avg30', 'trendHolo', 'avg30Holo', 'avg7', 'avg1', 'avg7Holo'], count: rows.length, rows };
 }
 
 /** A link as stored: defaults (no product, no column, no filter) left out. `fullLink` puts them back. */
