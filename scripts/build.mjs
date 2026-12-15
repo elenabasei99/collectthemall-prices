@@ -7,6 +7,7 @@ import { buildJapanese, downloadJapanese } from './pokemonJa.mjs';
 import { downloadEnglish, matchEnglishImages } from './pokemonImages.mjs';
 import { buildReleaseDates, downloadReleaseSources } from './releaseDates.mjs';
 import { downloadOnePieceGroups, matchOnePieceImages } from './onepieceImages.mjs';
+import { buildPokemonPrintings, compactFile, parseVariants, readablePrevious as readablePokemonPrintings } from './pokemonPrintings.mjs';
 import { cloneTcgdex, priceCards, readDataFolder, tcgplayerVersions, versionsOfCode, withVersions } from './tcgdexPrices.mjs';
 import { checkJapanese, matchProducts } from './cardmarketMatch.mjs';
 import { expansionLabels, onePieceExtras, pokemonExtras } from './cardmarketExtras.mjs';
@@ -564,6 +565,45 @@ async function main() {
     keptPart('Pokémon prices', err);
   }
 
+  // Pokémon printings (additive: a file of its own, the legacy files above are written as before and not read back for
+  // anything but their products). What is printed on a card, how it is finished and the Cardmarket product, column and
+  // filters for each: TCGdex's own variant objects, no price pairing. Links are frozen in yesterday's file; a reviewed pin
+  // changes one and a reviewed alias carries a renamed print's. Nothing reads this file yet.
+  try {
+    const dirs = cloneTcgdex(process.env.TCGDEX_DIR ?? join(tmpdir(), 'tcgdex-cards-database'));
+    const read = async (name) => JSON.parse(await readFile(new URL(`./${name}`, import.meta.url), 'utf8'));
+    let previous = null;
+    try { previous = JSON.parse(await readFile(join(OUT, 'pokemon', 'pokemon-printings.json'), 'utf8')); } catch (err) { if (err.code !== 'ENOENT') throw new Error(`pokemon-printings.json can't be read: not replaced`); }
+    if (previous && !readablePokemonPrintings(previous)) throw new Error('pokemon-printings.json is in another format: not replaced');
+    const guideOf = new Map(pkGuide.priceGuides.map((g) => [g.idProduct, g]));
+    const productOf = new Map(pkSingles.products.map((x) => [x.idProduct, x]));
+    const families = {};
+    for (const [family, dir, file] of [['en', dirs.en, 'tcgdex-en.json'], ['ja', dirs.asia, 'tcgdex-asia.json']]) {
+      const cards = (await readDataFolder(dir, (text) => { const { variants, flags, cmCard } = parseVariants(text); return { variants, flags, cmCard }; }))
+        .map(({ id, set, localId, name, variants, flags, cmCard }) => ({ id, set, localId, name, variants, flags, cmCard }));
+      families[family] = { cards, legacy: JSON.parse(await readFile(join(OUT, 'pokemon', file), 'utf8')).cards };
+    }
+    const lookups = {
+      product: (id) => productOf.get(id),
+      price: (id) => { const g = guideOf.get(id); return g ? { n: g.trend > 0 ? g.trend : null, h: g['trend-holo'] > 0 ? g['trend-holo'] : null } : undefined; },
+    };
+    const { file, report } = buildPokemonPrintings({
+      families, previous, lookups, aliases: (await read('pokemonPrintingAliases.json')).aliases, pins: (await read('pokemonPrintingPins.json')).pins,
+      today: new Date().toISOString().slice(0, 10), updated,
+    });
+    if (report.pidCollisions.length) throw new Error(`${report.pidCollisions.length} printing ids collide (${report.pidCollisions[0].join(' / ')}): not published`);
+    if (Object.keys(file.prints).length < 1000) throw new Error(`only ${Object.keys(file.prints).length} cards with printings`);
+    const text = JSON.stringify(compactFile(file));
+    await mkdir(join(OUT, 'pokemon'), { recursive: true });
+    await writeFile(join(OUT, 'pokemon', 'pokemon-printings.json'), text);
+    const { flagged, ...summary } = report;
+    await writeFile(join(OUT, 'pokemon', 'pokemon-printings-report.json'), JSON.stringify({ updated, ...summary, flagged }));
+    console.log(`Pokémon printings: ${Object.keys(file.prints).length} cards listed, ${text.length} bytes; ${JSON.stringify(report.counts)}; flags ${JSON.stringify(report.flags)}`);
+    done('Pokémon printings', { listed: Object.keys(file.prints).length, counts: report.counts, flags: report.flags, bytes: text.length });
+  } catch (err) {
+    keptPart('Pokémon printings', err);
+  }
+
   // Pokémon cards Cardmarket sells that no catalogue covers (searched in the app on request), one file per letter.
   try {
     const covered = new Set();
@@ -625,7 +665,7 @@ async function main() {
   }
   await writeFile(join(OUT, 'meta.json'), JSON.stringify({
     updated, built: new Date().toISOString(), onepieceCards: Object.keys(onepiece).length, reprintVersions: Object.keys(byId).length,
-    sealedProducts: sealed.length, allPartsUpdated: Object.entries(parts).every(([name, x]) => x.ok || name === 'One Piece printings'), parts, // printings: nothing reads them yet, so their failure must not raise the app's "prices partly old" notice
+    sealedProducts: sealed.length, allPartsUpdated: Object.entries(parts).every(([name, x]) => x.ok || name === 'One Piece printings' || name === 'Pokémon printings'), parts, // printings: nothing reads them yet, so their failure must not raise the app's "prices partly old" notice
   }, null, 2) + '\n');
   console.log(`Prices of ${updated}: ${Object.keys(onepiece).length} One Piece cards, ${sealed.length} sealed products.`);
 }

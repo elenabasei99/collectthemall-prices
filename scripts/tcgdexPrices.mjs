@@ -51,7 +51,8 @@ export function parseCardFile(text) {
 }
 
 /** Every card of a data folder (data/<serie>/<set>.ts with data/<serie>/<set>/<number>.ts): [{ id, product, versions }] */
-export async function readDataFolder(root) {
+// `extra(text)` (optional) adds fields read from the same card file; the legacy callers pass nothing.
+export async function readDataFolder(root, extra) {
   const cards = [];
   for (const serie of await readdir(root, { withFileTypes: true })) {
     if (!serie.isDirectory()) continue;
@@ -65,7 +66,7 @@ export async function readDataFolder(root) {
       for (const c of await readdir(setDir)) {
         if (!c.endsWith('.ts')) continue;
         const text = await readFile(join(setDir, c), 'utf8');
-        cards.push({ id: `${setId}-${c.slice(0, -3)}`, set: setId, localId: c.slice(0, -3), ...parseCardFile(text), ...nameAndMoves(text) });
+        cards.push({ id: `${setId}-${c.slice(0, -3)}`, set: setId, localId: c.slice(0, -3), ...parseCardFile(text), ...nameAndMoves(text), ...(extra ? extra(text) : {}) });
       }
     }
   }

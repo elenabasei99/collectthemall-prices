@@ -1,0 +1,261 @@
+// Pokémon printings (Phase 2B-1): what is printed on a card (print), how it is finished (finish), and the Cardmarket
+// product (with price column and filters) that sells each combination. Additive: a file of its own, nothing in the legacy
+// price files changes and nothing in the app reads it yet.
+//
+//  - A PRINT is what differs on the card: subtype (shadowless…), stamps (1st edition, set logo…), foil pattern (Poké Ball…),
+//    size. A FINISH is normal / holo / reverse / lenticular / metal. A language is the catalogue family's (en: English and
+//    Italian; ja: Japanese and Traditional Chinese, not proven for the latter). All four are kept apart.
+//  - Identity is TCGdex's own: its variant objects say which product sells each combination. No price rank is ever used.
+//  - Absence means nothing: every card of the catalogue has a status (`single`, `listed`, `finishes`, `none`); a card that
+//    is in no list is "not in this file", never "a standard print".
+//  - A link is frozen once made (yesterday's file); today's evidence that disagrees is reported, never applied. Only a
+//    reviewed pin changes a link; a reviewed alias carries the links of a renamed print.
+import { norm, productKey } from './cardmarketMatch.mjs';
+
+export const PRINTINGS_VERSION = 1;
+export const PID_PREFIX = 'pk1';
+export const KEEP_GONE_DAYS = 180;
+/** family → languages whose cards use this family's ids. ja: Traditional Chinese reuses the Japanese ids and prices. */
+export const FAMILIES = { en: ['en', 'it'], ja: ['ja', 'zh-tw'] };
+
+const FINISHES = ['normal', 'holo', 'reverse', 'lenticular', 'metal'];
+const STATUS_KEY = { single: 's', listed: 'l', finishes: 'f', none: 'n' };
+
+/* ------------------------------------------------------------------ reading TCGdex's variant objects */
+
+function arrayObjects(text, from) {
+  const out = [];
+  let depth = 0, start = -1;
+  for (let i = from; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === '{') { if (depth === 0) start = i; depth++; }
+    else if (ch === '}') { depth--; if (depth === 0) out.push(text.slice(start, i + 1)); }
+    else if (ch === ']' && depth === 0) break;
+  }
+  return out;
+}
+const word = (s, key) => new RegExp(`\\b${key}\\s*:\\s*['"]([\\w-]+)['"]`).exec(s)?.[1] ?? null;
+
+/**
+ * A card file's variants with everything TCGdex says about them: [{ type, subtype, stamps, foil, size, cm }], or, in older
+ * files, the legacy flags (`flags`: the finishes marked true; no print information). A file with neither has no variant data.
+ */
+export function parseVariants(text) {
+  const at = text.search(/\bvariants\s*:/);
+  // the card-level product, which older files (and cards listing no product per variant) carry
+  const cmCard = Number(/\bcardmarket\s*:\s*(\d+)/.exec(text)?.[1]) || null;
+  if (at < 0) return { variants: [], flags: null, cmCard };
+  const open = text.slice(at).search(/[[{]/) + at;
+  if (text[open] === '[') {
+    return { flags: null, cmCard, variants: arrayObjects(text, open).map((v) => ({
+      type: word(v, 'type'), subtype: word(v, 'subtype'), stamps: [...(/\bstamp\s*:\s*\[([^\]]*)\]/.exec(v)?.[1] ?? '').matchAll(/['"]([\w-]+)['"]/g)].map((m) => m[1]).sort(),
+      foil: word(v, 'foil'), size: word(v, 'size'), cm: Number(/\bcardmarket\s*:\s*(\d+)/.exec(v)?.[1]) || null })) };
+  }
+  const obj = text.slice(open, text.indexOf('}', open) + 1);
+  return { variants: [], cmCard, flags: [...obj.matchAll(/\b(normal|holo|reverse|firstEdition)\s*:\s*true/g)].map((m) => m[1]) };
+}
+
+/* ------------------------------------------------------------------ identity */
+
+/** The print's own name: subtype, stamps, foil, size in fixed positions ("shadowless.1st-edition", "..cosmos"); "" is a card with none of them. */
+export const slugOf = (v) => [v.subtype ?? '', (v.stamps ?? []).join('+'), v.foil ?? '', v.size ?? ''].join('.').replace(/\.+$/, '');
+export const cardKey = (family, id) => `${family}:${id}`;
+export const pidOf = (family, id, slug) => `${PID_PREFIX}:${cardKey(family, id)}${slug ? `:${slug}` : ''}`;
+export const parsePid = (pid) => { const [, family, id, slug = ''] = pid.split(':'); return { family, id, slug }; };
+export const finishOf = (type) => (FINISHES.includes(type) ? type : 'unknown');
+const hasFirstEd = (v) => v.stamps.includes('1st-edition');
+/** What two combinations must share to differ only by a Cardmarket filter: everything but the 1st edition stamp (and the finish: reverse is a filter, the others are not told apart by Cardmarket). */
+const coreOf = (v) => slugOf({ ...v, stamps: v.stamps.filter((s) => s !== '1st-edition') });
+/** Notes that do not make a card need an entry. */
+const INFO = ['no-reverse-price', 'finishes-share-product', 'legacy-corrected-product', 'legacy-removed-product', 'legacy-added-product'];
+
+/** Ids of a set packed as ranges: runs of three or more consecutive numbers of one width become "001-120". */
+export function packIds(ids) {
+  const sorted = [...ids].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  const next = (a, b) => /^\d+$/.test(a) && /^\d+$/.test(b) && a.length === b.length && Number(b) === Number(a) + 1;
+  const out = [];
+  for (let i = 0; i < sorted.length;) {
+    let j = i;
+    while (j + 1 < sorted.length && next(sorted[j], sorted[j + 1])) j++;
+    if (j - i >= 2) { out.push(`${sorted[i]}-${sorted[j]}`); i = j + 1; } else { out.push(sorted[i]); i++; }
+  }
+  return out;
+}
+export function unpackIds(packed) {
+  return packed.flatMap((p) => {
+    const m = /^(\d+)-(\d+)$/.exec(p);
+    if (!m) return [p];
+    return Array.from({ length: Number(m[2]) - Number(m[1]) + 1 }, (_, k) => String(Number(m[1]) + k).padStart(m[1].length, '0'));
+  });
+}
+
+/* ------------------------------------------------------------------ one card */
+
+/**
+ * card: { id, name, variants, flags }, legacy: the card's published price row (or undefined), previous: yesterday's entry,
+ * lookups: { product(id) → { name } | undefined, price(id) → { n, h } | undefined }. Returns { status, entry?, flags }.
+ */
+export function buildCard(family, card, legacy, previous, lookups, pins = {}, aliasPrev = {}) {
+  if (!card.variants.length) return { status: card.flags?.length ? 'finishes' : 'none', flags: [] };
+  const flags = [];
+  // combinations of print and finish, as TCGdex lists them (one listed twice with the same product is one)
+  const combos = new Map();
+  for (const v of card.variants) {
+    const k = `${slugOf(v)}|${finishOf(v.type)}`;
+    const have = combos.get(k) ?? combos.set(k, { ...v, finish: finishOf(v.type), slug: slugOf(v), cms: new Set() }).get(k);
+    if (v.cm) have.cms.add(v.cm);
+  }
+  const list = [...combos.values()];
+  // the print the published row prices today: the first unstamped variant that names a product (as parseCardFile chooses)
+  const first = card.variants.find((v) => !v.stamps.length && v.cm);
+  // with no product on any variant the published row used the card-level one: it stands for the plain print
+  const rawFirst = first?.cm ?? card.cmCard ?? null;
+  const legacyProduct = legacy ? legacy[0] : null;
+  const standing = first ? null : card.cmCard ?? legacyProduct; // a product the build added (TCGdex names none) stands for the plain print too
+  if (standing) for (const c of list) if (!c.cms.size && !c.stamps.length && c.slug === '') c.cms.add(standing);
+  if (legacy && rawFirst !== legacyProduct) flags.push(legacyProduct == null ? 'legacy-removed-product' : rawFirst == null ? 'legacy-added-product' : 'legacy-corrected-product');
+  if (legacyProduct != null && !list.some((c) => [...c.cms].includes(rawFirst) || c.cms.has(legacyProduct))) flags.push('legacy-product-unlinked');
+  for (const c of list) {
+    if (c.cms.size > 1) { flags.push('finish-two-products'); c.conflict = true; c.cm = null; c.alt = [...c.cms].sort((a, b) => a - b); }
+    else c.cm = [...c.cms][0] ?? null;
+    // the product the published row uses stands for the TCGdex product it corrected, so the two always agree
+    if (legacy && rawFirst != null && c.cm === rawFirst) c.cm = legacyProduct;
+  }
+  // combinations sharing a product are told apart only by a filter (1st edition, reverse); any other difference is a conflict
+  const byProduct = new Map();
+  for (const c of list) if (c.cm != null) byProduct.set(c.cm, [...(byProduct.get(c.cm) ?? []), c]);
+  for (const group of byProduct.values()) {
+    if (group.length > 1 && new Set(group.map(coreOf)).size > 1) { flags.push('shared-product'); for (const c of group) c.conflict = true; }
+    else if (group.some((c, i) => group.some((o, j) => j > i && o.slug === c.slug && o.finish !== c.finish && c.finish !== 'reverse' && o.finish !== 'reverse'))) flags.push('finishes-share-product');
+  }
+  const prints = new Map();
+  for (const c of list) {
+    const link = { cm: c.cm, col: null, flt: [], q: 'none' };
+    if (c.alt) link.alt = c.alt;
+    if (c.cm != null) {
+      const group = byProduct.get(c.cm), prod = lookups.product(c.cm), price = lookups.price(c.cm) ?? {};
+      // a reverse finish on its print's own product is that product's holo column; on a product of its own the evidence decides
+      if (c.finish === 'reverse' && group.some((o) => o.slug === c.slug && o.finish !== 'reverse')) { link.col = 'h'; link.flt.push('reverse'); if (!price.h) flags.push('no-reverse-price'); }
+      else if (price.n && !price.h) link.col = 'n';
+      else if (price.h && !price.n) link.col = 'h';
+      else if (price.n && price.h) { if (c.finish === 'reverse') link.v = [price.n, price.h]; else link.col = 'n'; }
+      if (hasFirstEd(c) && group.some((o) => o !== c && !hasFirstEd(o) && coreOf(o) === coreOf(c))) link.flt.push('firstEd');
+      const pk = prod ? productKey(prod.name).name : '', mine = norm(card.name);
+      const nameOk = !prod || pk === mine || pk.includes(mine) || mine.includes(pk);
+      if (!prod) flags.push('product-not-in-catalogue'); else if (!nameOk) flags.push('product-name-differs');
+      link.q = c.conflict ? 'conflict' : prod && nameOk && link.col && price[link.col] ? 'confirmed' : 'estimated';
+    }
+    if (c.conflict) link.q = 'conflict';
+    const pid = pidOf(family, card.id, c.slug);
+    // frozen: yesterday's link stays unless a reviewed pin says otherwise; a product that disagrees is reported
+    const stored = previous?.p?.find((e) => e.x === c.slug)?.f?.[c.finish] ?? aliasPrev[`${c.slug}|${c.finish}`];
+    const was = stored && fullLink(stored);
+    const pin = pins[pid]?.[c.finish];
+    let out = link;
+    if (pin) out = { ...link, cm: pin.cm, ...(pin.col !== undefined ? { col: pin.col } : {}), q: 'confirmed', pin: 1 };
+    else if (was?.cm != null && was.cm !== link.cm) { flags.push('history-changed'); out = { ...was, ...(link.cm != null ? { today: link.cm } : {}) }; }
+    const e = prints.get(c.slug) ?? { x: c.slug, ...(c.subtype ? { sub: c.subtype } : {}), ...(c.stamps.length ? { st: c.stamps } : {}), ...(c.foil ? { fo: c.foil } : {}), ...(c.size ? { sz: c.size } : {}), f: {} };
+    e.f[c.finish] = out;
+    prints.set(c.slug, e);
+  }
+  const p = [...prints.values()];
+  // no entry needed: one print without subtype, stamp, foil or size, every finish on one product (or none), nothing to report
+  const products = new Set(list.map((c) => c.cm).filter((x) => x != null));
+  if (p.length === 1 && p[0].x === '' && products.size <= 1 && !flags.some((f) => !INFO.includes(f))) return { status: 'single', flags };
+  const entry = { p };
+  if (first) entry.lg = slugOf(first);
+  // legacy "firstEdition": the print carrying the 1st edition stamp, with its finish, or ambiguous; the stamp stays on the print
+  const fe = p.filter((e) => e.st?.includes('1st-edition'));
+  if (fe.length === 1) { const finishes = Object.keys(fe[0].f); entry.fe = { x: fe[0].x, f: finishes.length === 1 ? finishes[0] : null }; }
+  else if (fe.length > 1) entry.fe = { amb: fe.map((e) => e.x) };
+  else if (legacy && String(legacy[6] ?? '').includes('f')) entry.fe = { none: 1 }; // the flag comes from TCGplayer: no stamped print documented
+  return { status: 'listed', entry, flags };
+}
+
+/* ------------------------------------------------------------------ the file */
+
+/**
+ * families: { en: { cards: [{ id, set, localId, name, variants, flags }], legacy: { id: row } }, ja: {…} }
+ * previous: yesterday's file (or null); aliases: { oldPid: newPid } (reviewed); pins: { pid: { finish: { cm, col? } } };
+ * lookups as in buildCard; today / updated: dates. Returns { file, report }; `report.pidCollisions` must be empty.
+ */
+export function buildPokemonPrintings({ families, previous = null, aliases = {}, pins = {}, lookups, today, updated }) {
+  const file = { version: PRINTINGS_VERSION, updated, families: {}, prints: {} };
+  const report = { counts: {}, flags: {}, flagged: {}, pidCollisions: [], aliasesApplied: [], suggestedAliases: [], gone: [], legacyMismatch: [], firstEdition: { mapped: 0, ambiguous: 0, noStamp: 0 } };
+  const seen = new Map(); // lower-cased pid → pid
+  for (const [family, { cards, legacy }] of Object.entries(families)) {
+    const sets = {};
+    const counts = { cards: cards.length, single: 0, listed: 0, finishes: 0, none: 0 };
+    for (const card of cards) {
+      const key = cardKey(family, card.id);
+      // a renamed print takes over the links of the print it replaces (only by a reviewed alias)
+      const aliasPrev = {};
+      for (const [oldPid, newPid] of Object.entries(aliases)) {
+        const o = parsePid(oldPid), n = parsePid(newPid);
+        if (cardKey(n.family, n.id) !== key) continue;
+        const old = previous?.prints?.[cardKey(o.family, o.id)]?.p.find((e) => e.x === o.slug);
+        if (!old) continue;
+        for (const [fin, l] of Object.entries(old.f)) aliasPrev[`${n.slug}|${fin}`] = l;
+        report.aliasesApplied.push([oldPid, newPid]);
+      }
+      const row = legacy[card.id];
+      const { status, entry, flags } = buildCard(family, card, row, previous?.prints?.[key], lookups, pins, aliasPrev);
+      counts[status]++;
+      (sets[card.set] ??= { s: [], l: [], f: [], n: [] })[STATUS_KEY[status]].push(card.localId);
+      for (const f of new Set(flags)) { report.flags[f] = (report.flags[f] ?? 0) + 1; (report.flagged[f] ??= []).push(key); }
+      if (!entry) continue;
+      file.prints[key] = entry;
+      for (const e of entry.p) {
+        const pid = pidOf(family, card.id, e.x), low = pid.toLowerCase();
+        if (seen.has(low)) report.pidCollisions.push([seen.get(low), pid]); else seen.set(low, pid);
+      }
+      if (entry.fe?.x != null) report.firstEdition.mapped++; else if (entry.fe?.amb) report.firstEdition.ambiguous++; else if (entry.fe?.none) report.firstEdition.noStamp++;
+      // the print the published row prices must hold the row's product
+      if (row?.[0] != null && entry.lg != null && !Object.values(entry.p.find((e) => e.x === entry.lg)?.f ?? {}).some((l) => l.cm === row[0])) report.legacyMismatch.push(key);
+    }
+    file.families[family] = { langs: FAMILIES[family], sets: Object.fromEntries(Object.entries(sets).map(([id, s]) => [id, Object.fromEntries(Object.entries(s).filter(([, l]) => l.length).map(([k, l]) => [k, packIds(l)]))])) };
+    report.counts[family] = counts;
+  }
+  // links of prints the catalogue no longer lists are carried, not lost, for KEEP_GONE_DAYS
+  for (const [key, old] of Object.entries(previous?.prints ?? {})) {
+    for (const e of old.p) {
+      if (file.prints[key]?.p.some((x) => x.x === e.x)) continue;
+      const since = e.gone ?? today;
+      if ((Date.parse(today) - Date.parse(since)) / 86400000 > KEEP_GONE_DAYS) continue;
+      (file.prints[key] ??= { p: [], ...(old.lg != null ? { lg: old.lg } : {}) }).p.push({ ...e, gone: since });
+      const { family, id } = parsePid(`${PID_PREFIX}:${key}`);
+      report.gone.push(pidOf(family, id, e.x));
+      // a print that appeared on the same card may be its rename: suggested for review, never applied
+      for (const n of file.prints[key].p) if (!n.gone && !old.p.some((o) => o.x === n.x)) report.suggestedAliases.push([pidOf(family, id, e.x), pidOf(family, id, n.x)]);
+    }
+  }
+  return { file, report };
+}
+
+/** A link as stored: defaults (no product, no column, no filter) left out. `fullLink` puts them back. */
+const compactLink = (l) => Object.fromEntries(Object.entries(l).filter(([k, x]) => !((k === 'cm' || k === 'col') && x == null) && !(k === 'flt' && !x.length)));
+export const fullLink = (l) => ({ cm: null, col: null, flt: [], ...l });
+/** The file as published: links without their defaults (about a quarter smaller). Everything reads links through `fullLink`/`lookupPrint`. */
+export function compactFile(file) {
+  return { ...file, prints: Object.fromEntries(Object.entries(file.prints).map(([k, e]) => [k, { ...e, p: e.p.map((pr) => ({ ...pr, f: Object.fromEntries(Object.entries(pr.f).map(([fin, l]) => [fin, compactLink(l)])) })) }])) };
+}
+
+/** Yesterday's file is usable only in its own format. */
+export function readablePrevious(json) {
+  return json && json.version === PRINTINGS_VERSION && json.prints && typeof json.prints === 'object' && json.families ? json : null;
+}
+
+/**
+ * What the file says about a card's print and finish (for a consumer and the tests): { status, pid, link }, `link` being
+ * { cm, col, flt } for the finish asked. A card in no list is `absent`: never a standard print. A `single` card has no entry:
+ * its one print is the published row's product (`legacyProduct`), a reverse finish being that product's holo column.
+ */
+export function lookupPrint(file, family, card, { slug = '', finish = 'normal' } = {}, legacyProduct = null) {
+  const lists = file.families[family]?.sets?.[card.set];
+  const found = lists && Object.entries(STATUS_KEY).find(([, k]) => unpackIds(lists[k] ?? []).includes(card.localId))?.[0];
+  const pid = pidOf(family, card.id, slug);
+  if (found === 'single') return { status: found, pid, link: { cm: legacyProduct, col: finish === 'reverse' ? 'h' : null, flt: finish === 'reverse' ? ['reverse'] : [] } };
+  if (found !== 'listed') return { status: found ?? 'absent', pid: null, link: null };
+  const stored = file.prints[cardKey(family, card.id)]?.p.find((e) => e.x === slug)?.f?.[finish];
+  return { status: found, pid: stored ? pid : null, link: stored ? fullLink(stored) : null };
+}
