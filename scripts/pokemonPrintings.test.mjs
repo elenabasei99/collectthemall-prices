@@ -292,3 +292,32 @@ test('the product price file: one row for every product a link, its second produ
   assert.deepEqual(out.rows.find((r) => r[0] === 999), [999, null, null, null, null, null, null, null]);
   assert.equal(out.rows.length, new Set(out.rows.map((r) => r[0])).size); // distinct
 });
+
+test('a reviewed finish correction keeps the print id and the link, needs the card’s own price row, and touches no price', () => {
+  const finishes = [{ family: 'en', set: '30th', print: '.30th-anniversary', from: 'normal', to: 'holo' }];
+  const stamped = (id) => card(id, 'Other', [v('normal', 5, { stamps: ['30th-anniversary'] })]);
+  const cards = [stamped('30th-002')], legacy = { '30th-002': row(5, 'h') };
+  const before = build(cards, legacy).file;
+  const after = build(cards, legacy, { previous: before, finishes });
+  const print = (f, id = '30th-002') => f.prints[`en:${id}`].p[0];
+  assert.equal(print(after.file).x, '.30th-anniversary');
+  assert.deepEqual(Object.keys(print(after.file).f), ['holo']);
+  assert.deepEqual(print(after.file).f.holo, print(before).f.normal); // same product, same column
+  assert.deepEqual(after.report.gone, []);
+  assert.equal(after.report.flags['finish-corrected'], 1);
+  assert.deepEqual(buildProductPrices(after.file, new Map(), 'u').rows, buildProductPrices(before, new Map(), 'u').rows);
+  // yesterday’s link is kept even when today’s product differs: frozen, as ever
+  const moved = build([card('30th-002', 'Other', [v('normal', 733596, { stamps: ['30th-anniversary'] })])], { '30th-002': row(733596, 'h') }, { previous: before, finishes });
+  assert.equal(print(moved.file).f.holo.cm, 5);
+  // TCGplayer not read today and the row lost its finishes: the correction stands
+  assert.deepEqual(Object.keys(print(build(cards, { '30th-002': row(5, '') }, { previous: after.file, finishes }).file).f), ['holo']);
+  // evidence that disagrees, or none at all: as TCGdex has it, and said so
+  for (const l of [{ '30th-002': row(5, 'n') }, { '30th-002': row(5, 'nh') }, { '30th-002': row(5, '') }, {}]) {
+    const kept = build(cards, l, { finishes });
+    assert.deepEqual(Object.keys(print(kept.file).f), ['normal']);
+    assert.equal(kept.report.flags['finish-correction-unconfirmed'], 1);
+  }
+  // no other set is touched
+  const other = build([stamped('xy1-001')], { 'xy1-001': row(5, 'h') }, { finishes });
+  assert.deepEqual(Object.keys(print(other.file, 'xy1-001').f), ['normal']);
+});

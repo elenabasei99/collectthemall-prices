@@ -66,7 +66,7 @@ const hasFirstEd = (v) => v.stamps.includes('1st-edition');
 /** What two combinations must share to differ only by a Cardmarket filter: everything but the 1st edition stamp (and the finish: reverse is a filter, the others are not told apart by Cardmarket). */
 const coreOf = (v) => slugOf({ ...v, stamps: v.stamps.filter((s) => s !== '1st-edition') });
 /** Notes that do not make a card need an entry. */
-const INFO = ['no-reverse-price', 'finishes-share-product', 'legacy-corrected-product', 'legacy-removed-product', 'legacy-added-product'];
+const INFO = ['no-reverse-price', 'finishes-share-product', 'legacy-corrected-product', 'legacy-removed-product', 'legacy-added-product', 'finish-corrected'];
 
 /** Ids of a set packed as ranges: runs of three or more consecutive numbers of one width become "001-120". */
 export function packIds(ids) {
@@ -94,9 +94,23 @@ export function unpackIds(packed) {
  * card: { id, name, variants, flags }, legacy: the card's published price row (or undefined), previous: yesterday's entry,
  * lookups: { product(id) → { name } | undefined, price(id) → { n, h } | undefined }. Returns { status, entry?, flags }.
  */
-export function buildCard(family, card, legacy, previous, lookups, pins = {}, aliasPrev = {}) {
+export function buildCard(family, card, legacy, previous, lookups, pins = {}, aliasPrev = {}, fixes = []) {
   if (!card.variants.length) return { status: card.flags?.length ? 'finishes' : 'none', flags: [] };
   const flags = [];
+  // reviewed finish corrections (pokemonPrintingFinishes.json), each confirmed by this card's own price row
+  for (const fix of fixes.filter((x) => x.family === family && x.set === card.set)) {
+    const is = (finish) => (v) => slugOf(v) === fix.print && finishOf(v.type) === finish;
+    const was = previous?.p?.find((e) => e.x === fix.print)?.f ?? {}, row = legacy?.[6] ?? '';
+    if (card.variants.some(is(fix.from))) {
+      // yesterday's correction stands when today's row says nothing, never against a row that says the old finish
+      if (!row.includes(FINISH_CODE[fix.from]) && (row.includes(FINISH_CODE[fix.to]) || (was[fix.to] && !was[fix.from]))) {
+        card = { ...card, variants: card.variants.map((v) => (is(fix.from)(v) ? { ...v, type: fix.to } : v)) };
+        flags.push('finish-corrected');
+      } else flags.push('finish-correction-unconfirmed');
+    }
+    // the frozen link moves with the finish (also when TCGdex corrects itself): same product, same price column
+    if (was[fix.from] && !was[fix.to] && card.variants.some(is(fix.to)) && !card.variants.some(is(fix.from))) aliasPrev = { ...aliasPrev, [`${fix.print}|${fix.to}`]: was[fix.from] };
+  }
   // combinations of print and finish, as TCGdex lists them (one listed twice with the same product is one)
   const combos = new Map();
   for (const v of card.variants) {
@@ -184,7 +198,7 @@ export function buildCard(family, card, legacy, previous, lookups, pins = {}, al
  * previous: yesterday's file (or null); aliases: { oldPid: newPid } (reviewed); pins: { pid: { finish: { cm, col? } } };
  * lookups as in buildCard; today / updated: dates. Returns { file, report }; `report.pidCollisions` must be empty.
  */
-export function buildPokemonPrintings({ families, previous = null, aliases = {}, pins = {}, lookups, today, updated, built = updated }) {
+export function buildPokemonPrintings({ families, previous = null, aliases = {}, pins = {}, finishes = [], lookups, today, updated, built = updated }) {
   // `build` ties the file to the product price file published with it; `check` is its own manifest (see `manifestOf`), filled in at the end
   const file = { version: PRINTINGS_VERSION, updated, build: built, families: {}, prints: {} };
   const report = { counts: {}, flags: {}, flagged: {}, pidCollisions: [], aliasesApplied: [], suggestedAliases: [], gone: [], legacyMismatch: [], firstEdition: { mapped: 0, ambiguous: 0, noStamp: 0 } };
@@ -205,7 +219,7 @@ export function buildPokemonPrintings({ families, previous = null, aliases = {},
         report.aliasesApplied.push([oldPid, newPid]);
       }
       const row = legacy[card.id];
-      const { status, entry, flags } = buildCard(family, card, row, previous?.prints?.[key], lookups, pins, aliasPrev);
+      const { status, entry, flags } = buildCard(family, card, row, previous?.prints?.[key], lookups, pins, aliasPrev, finishes);
       counts[status]++;
       (sets[card.set] ??= { s: [], l: [], f: [], n: [] })[STATUS_KEY[status]].push(card.localId);
       for (const f of new Set(flags)) { report.flags[f] = (report.flags[f] ?? 0) + 1; (report.flagged[f] ??= []).push(key); }

@@ -592,6 +592,7 @@ async function main() {
     };
     const { file, report } = buildPokemonPrintings({
       families, previous, lookups, aliases: (await read('pokemonPrintingAliases.json')).aliases, pins: (await read('pokemonPrintingPins.json')).pins,
+      finishes: (await read('pokemonPrintingFinishes.json')).corrections,
       today: new Date().toISOString().slice(0, 10), updated, built: BUILT,
     });
     checkComplete(file, previous);

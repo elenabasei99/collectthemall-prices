@@ -1,0 +1,12 @@
+{
+  "_help": "Reviewed corrections of a print's finish in TCGdex's data: { family, set, print, from, to, checked, sources }. Applied to a card only when its own published price row (finishes from TCGplayer) lists `to` and not `from`, or yesterday's file already had it corrected and today's row does not say `from`; otherwise the card stays as TCGdex has it and is flagged finish-correction-unconfirmed. The print id does not change and the link moves with the finish. The legacy price files are not touched.",
+  "corrections": [
+    {
+      "family": "en", "set": "30th", "print": ".30th-anniversary", "from": "normal", "to": "holo", "checked": "2026-12-16",
+      "sources": [
+        "https://press.pokemon.com/en/MEDIA-ALERT-The-Pokemon-Company-International-Reveals-Product-Lineup-f (the expansion contains all foil cards)",
+        "TCGplayer, 2026-12-15: a Holofoil price line and no other on each of the 86 cards' own products"
+      ]
+    }
+  ]
+}
