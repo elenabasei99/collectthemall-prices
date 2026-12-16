@@ -7,7 +7,8 @@ import { buildJapanese, downloadJapanese } from './pokemonJa.mjs';
 import { downloadEnglish, matchEnglishImages } from './pokemonImages.mjs';
 import { buildReleaseDates, downloadReleaseSources } from './releaseDates.mjs';
 import { downloadOnePieceGroups, matchOnePieceImages } from './onepieceImages.mjs';
-import { buildPokemonPrintings, buildProductPrices, checkComplete, compactFile, parseVariants, readablePrevious as readablePokemonPrintings } from './pokemonPrintings.mjs';
+import { buildEvidence } from './pokemonEvidence.mjs';
+import { buildPokemonPrintings, buildProductPrices, checkComplete, compactFile, parseVariants, readablePrevious as readablePokemonPrintings, unpackIds } from './pokemonPrintings.mjs';
 import { cloneTcgdex, priceCards, readDataFolder, tcgplayerVersions, versionsOfCode, withVersions } from './tcgdexPrices.mjs';
 import { checkJapanese, matchProducts } from './cardmarketMatch.mjs';
 import { expansionLabels, onePieceExtras, pokemonExtras } from './cardmarketExtras.mjs';
@@ -502,6 +503,7 @@ async function main() {
 
   // Pictures for English (and so Italian) TCGdex cards without one, from TCGplayer. Kept from yesterday on failure.
   const tpUsd = new Map(); // TCGplayer's English prices (USD, not reverse holo): they tell same-name prints apart below
+  let tpEnglish = null; // today's TCGplayer English sets and the TCGdex pairing, for the evidence file below
   const tpVersions = new Map(); // TCGdex id → TCGplayer's price lines for that card ("Normal", "Reverse Holofoil"…)
   try {
     const en = await downloadEnglish();
@@ -510,6 +512,7 @@ async function main() {
       if (v > 0 && !/reverse/i.test(p.subTypeName)) tpUsd.set(p.productId, Math.min(tpUsd.get(p.productId) ?? Infinity, v));
     }
     const { images, paired, report } = matchEnglishImages(en.cards, en.groups, en.setNames);
+    tpEnglish = { groups: en.groups, paired };
     const lines = new Map();
     for (const g of en.groups) for (const p of g.prices ?? []) lines.set(p.productId, [...(lines.get(p.productId) ?? []), p.subTypeName]);
     for (const [id, product] of Object.entries(paired)) if (lines.has(product)) tpVersions.set(id, lines.get(product));
@@ -614,6 +617,25 @@ async function main() {
     keptPart('Pokémon printings', err);
   }
 
+  // Evidence for cards with no print data (additive; read by the Settings review only). Kept from yesterday if a source
+  // is missing: a file made without TCGplayer or the printings file would read as evidence withdrawn.
+  try {
+    if (!tpEnglish) throw new Error('TCGplayer not read today');
+    const printings = JSON.parse(await readFile(join(OUT, 'pokemon', 'pokemon-printings.json'), 'utf8'));
+    const status = new Map();
+    for (const [set, lists] of Object.entries(printings.families.en.sets)) for (const k of ['n', 'f']) for (const id of unpackIds(lists[k] ?? [])) status.set(`${set}-${id}`, k);
+    const dirs = cloneTcgdex(process.env.TCGDEX_DIR ?? join(tmpdir(), 'tcgdex-cards-database'));
+    const cards = await readDataFolder(dirs.en, (text) => ({ tp: Number(/\btcgplayer\s*:\s*(\d+)/.exec(text)?.[1]) || null }));
+    const { file, report } = buildEvidence({ cards, statusOf: (id) => status.get(id), groups: tpEnglish.groups, paired: tpEnglish.paired, updated });
+    if (file.count < 2000) throw new Error(`only ${file.count} cards with evidence`);
+    const text = JSON.stringify(file);
+    await writeFile(join(OUT, 'pokemon', 'pokemon-evidence.json'), text);
+    console.log(`Pokémon evidence: ${file.count} cards, ${report.withOthers} listed elsewhere too, ${report.disagree.length} left out as disagreeing, ${text.length} bytes`);
+    done('Pokémon evidence', { cards: file.count, withOthers: report.withOthers, disagree: report.disagree.length, noProduct: report.noProduct.length, bytes: text.length });
+  } catch (err) {
+    keptPart('Pokémon evidence', err);
+  }
+
   // Pokémon cards Cardmarket sells that no catalogue covers (searched in the app on request), one file per letter.
   try {
     const covered = new Set();
@@ -675,7 +697,7 @@ async function main() {
   }
   await writeFile(join(OUT, 'meta.json'), JSON.stringify({
     updated, built: new Date().toISOString(), onepieceCards: Object.keys(onepiece).length, reprintVersions: Object.keys(byId).length,
-    sealedProducts: sealed.length, allPartsUpdated: Object.entries(parts).every(([name, x]) => x.ok || name === 'One Piece printings' || name === 'Pokémon printings' || name === 'Pokémon printing prices'), parts, // printings: nothing reads them yet, so their failure must not raise the app's "prices partly old" notice
+    sealedProducts: sealed.length, allPartsUpdated: Object.entries(parts).every(([name, x]) => x.ok || name === 'One Piece printings' || name === 'Pokémon printings' || name === 'Pokémon printing prices' || name === 'Pokémon evidence'), parts, // printings: nothing reads them yet, so their failure must not raise the app's "prices partly old" notice
   }, null, 2) + '\n');
   console.log(`Prices of ${updated}: ${Object.keys(onepiece).length} One Piece cards, ${sealed.length} sealed products.`);
 }
