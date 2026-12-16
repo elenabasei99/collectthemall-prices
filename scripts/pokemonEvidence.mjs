@@ -21,7 +21,9 @@ export const printedKey = (number, name) => (number.includes('/') ? `${number.re
  * cards: TCGdex English cards [{ id, set, tp }]; statusOf(id): the printings file's status; groups: TCGplayer sets with
  * products and prices; paired: { card id → productId } by number and name. Returns { file, report }.
  */
-export function buildEvidence({ cards, statusOf, groups, paired, updated, sets = EVIDENCE_SETS }) {
+export function buildEvidence({ cards, statusOf, groups, paired, updated, unread = 0, sets = EVIDENCE_SETS }) {
+  // a set that failed to load would drop finishes and other listings, and read as evidence changed: keep yesterday's file
+  if (unread) throw new Error(`${unread} TCGplayer sets not fully read`);
   const product = new Map(), lines = new Map(), byKey = new Map();
   for (const g of groups) {
     for (const p of g.prices ?? []) lines.set(p.productId, [...(lines.get(p.productId) ?? []), p.subTypeName]);

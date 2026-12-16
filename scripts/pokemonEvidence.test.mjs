@@ -35,3 +35,7 @@ test('the key: leading zeros, labels and the name\'s suffix do not matter', () =
   assert.equal(printedKey('012/149', 'Decidueye GX - 2017 (Kabu Fukase)'), printedKey('12/149', 'Decidueye GX'));
   assert.equal(printedKey('28', 'Pikachu'), null);
 });
+
+test('makes no file from a TCGplayer download with a set missing', () => {
+  assert.throws(() => buildEvidence({ cards: [], statusOf: () => 'n', groups: [], paired: {}, updated: 'x', unread: 1 }), /not fully read/);
+});

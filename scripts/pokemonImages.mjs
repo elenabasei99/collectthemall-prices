@@ -96,11 +96,13 @@ export async function downloadEnglish() {
   await pool(groups, 4, async (g) => {
     [g.products, g.prices] = await Promise.all([
       getJson(`https://tcgcsv.com/tcgplayer/3/${g.groupId}/products`).then((d) => d.results).catch(() => null),
-      getJson(`https://tcgcsv.com/tcgplayer/3/${g.groupId}/prices`).then((d) => d.results).catch(() => []),
+      getJson(`https://tcgcsv.com/tcgplayer/3/${g.groupId}/prices`).then((d) => d.results).catch(() => null),
     ]);
   });
+  const unread = groups.filter((g) => !g.products || !g.prices).length; // sets with anything that failed
+  for (const g of groups) g.prices ??= [];
   const missing = groups.filter((g) => !g.products).length;
   if (missing > groups.length / 10) throw new Error(`tcgcsv: ${missing} English sets could not be read`);
   const [cards, sets] = await Promise.all([getJson('https://api.tcgdex.net/v2/en/cards'), getJson('https://api.tcgdex.net/v2/en/sets')]);
-  return { groups: groups.filter((g) => g.products), cards, setNames: Object.fromEntries(sets.map((s) => [s.id, s.name])) };
+  return { groups: groups.filter((g) => g.products), unread, cards, setNames: Object.fromEntries(sets.map((s) => [s.id, s.name])) };
 }

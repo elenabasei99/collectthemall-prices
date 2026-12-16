@@ -512,7 +512,7 @@ async function main() {
       if (v > 0 && !/reverse/i.test(p.subTypeName)) tpUsd.set(p.productId, Math.min(tpUsd.get(p.productId) ?? Infinity, v));
     }
     const { images, paired, report } = matchEnglishImages(en.cards, en.groups, en.setNames);
-    tpEnglish = { groups: en.groups, paired };
+    tpEnglish = { groups: en.groups, paired, unread: en.unread };
     const lines = new Map();
     for (const g of en.groups) for (const p of g.prices ?? []) lines.set(p.productId, [...(lines.get(p.productId) ?? []), p.subTypeName]);
     for (const [id, product] of Object.entries(paired)) if (lines.has(product)) tpVersions.set(id, lines.get(product));
@@ -626,7 +626,7 @@ async function main() {
     for (const [set, lists] of Object.entries(printings.families.en.sets)) for (const k of ['n', 'f']) for (const id of unpackIds(lists[k] ?? [])) status.set(`${set}-${id}`, k);
     const dirs = cloneTcgdex(process.env.TCGDEX_DIR ?? join(tmpdir(), 'tcgdex-cards-database'));
     const cards = await readDataFolder(dirs.en, (text) => ({ tp: Number(/\btcgplayer\s*:\s*(\d+)/.exec(text)?.[1]) || null }));
-    const { file, report } = buildEvidence({ cards, statusOf: (id) => status.get(id), groups: tpEnglish.groups, paired: tpEnglish.paired, updated });
+    const { file, report } = buildEvidence({ cards, statusOf: (id) => status.get(id), groups: tpEnglish.groups, paired: tpEnglish.paired, unread: tpEnglish.unread, updated });
     if (file.count < 2000) throw new Error(`only ${file.count} cards with evidence`);
     const text = JSON.stringify(file);
     await writeFile(join(OUT, 'pokemon', 'pokemon-evidence.json'), text);
