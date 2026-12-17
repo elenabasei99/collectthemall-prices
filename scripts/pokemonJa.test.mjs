@@ -159,3 +159,9 @@ test('what is left of a name after an order pairing is unproven too', () => {
   matchCards(listings, products, () => null, () => null, 'number', { unproven });
   assert.deepEqual([...unproven].sort(), [1, 2, 3]);
 });
+
+test('a mirror follows its pinned regular card', () => {
+  const listings = [{ productId: 1, name: 'Penny', number: '1', label: '' }, { productId: 2, name: 'Penny', number: '1', label: 'Mirror Foil' }, { productId: 3, name: 'Penny', number: '2', label: '' }];
+  const out = matchCards(listings, [{ idProduct: 10, name: 'Penny' }, { idProduct: 11, name: 'Penny' }], (id) => id, () => null, 'number', { pins: new Map([[1, 11]]) });
+  assert.deepEqual([out.get(1)[0], out.get(2)[0], out.get(3)[0]], [11, 11, 10]);
+});

@@ -251,6 +251,7 @@ export function matchCards(cards, cmProducts, usd, cmValue, order = 'number', { 
   // checked by hand: that listing and that product leave the pool before anything is paired
   const taken = new Set([...pins.values()].filter((p) => p != null));
   for (const c of cards) if (pins.get(c.productId) != null) out.set(c.productId, [pins.get(c.productId), REVERSE.test(c.label)]);
+  const regulars = cards.filter((c) => !REVERSE.test(c.label)); // pinned ones too: their mirrors follow them
   cards = cards.filter((c) => !pins.has(c.productId));
   cmProducts = cmProducts.filter((p) => !taken.has(p.idProduct));
   const base = cards.filter((c) => !REVERSE.test(c.label));
@@ -280,7 +281,7 @@ export function matchCards(cards, cmProducts, usd, cmValue, order = 'number', { 
   pair(nameKey);
   // reverse versions: the regular product of the same card (its cheapest version)
   const regular = new Map();
-  for (const c of base) {
+  for (const c of regulars) {
     const m = out.get(c.productId); if (!m) continue;
     const k = squash(c.name); const u = usd(c.productId) ?? Infinity;
     if (!regular.has(k) || u < regular.get(k).u) regular.set(k, { id: m[0], u });
