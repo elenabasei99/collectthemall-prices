@@ -508,7 +508,7 @@ async function main() {
     }));
     await writeFile(join(OUT, 'pokemon', 'tcgdex-dex.json'), JSON.stringify({ updated, columns: ['id', 'name', 'image'], ...ja.tcgdexDex }));
     console.log(`Japanese Pokémon: ${JSON.stringify(ja.report)}`);
-    done('Japanese Pokémon catalogue', { cards: ja.report.cards, cardmarket: ja.report.cardmarket, tcgplayerOnly: ja.report.tcgplayerOnly, ...(ja.report.keptFromYesterday ? { keptFromYesterday: ja.report.keptFromYesterday } : {}) });
+    done('Japanese Pokémon catalogue', { unlinked: ja.report.unlinked, cards: ja.report.cards, cardmarket: ja.report.cardmarket, tcgplayerOnly: ja.report.tcgplayerOnly, ...(ja.report.keptFromYesterday ? { keptFromYesterday: ja.report.keptFromYesterday } : {}) });
   } catch (err) {
     keptPart('Japanese Pokémon catalogue', err);
   }
