@@ -113,12 +113,14 @@ test('a listing is linked to a TCGdex card only when nothing says it is another 
     mon(7, 'Trench', '071/742', 'Trainer - Stadium'), mon(8, 'Trench [Set of 2]', '071/742 / 072/742', 'Trainer - Stadium'),
     mon(9, 'First Invitation', '080/742', 'Trainer - Item'), mon(10, 'Second Invitation', '080/742', 'Trainer - Item'), // nothing tells them apart
     mon(11, 'Turbo Energy', '090/742', 'Colorless', null), // a special Energy typed by its colour
+    mon(12, 'Landorus - 398/742 (Mirror Holo)', '398/742'),
   ];
   const out = buildJapanese({
     groups: [{ groupId: 1, name: 'MC: Start Deck', abbreviation: 'MC', publishedOn: '', products, prices: [] }], species, eurPerUsd: 0.9,
     tcgdexJa, tcgdexZhTw: [], facts, cm: { singles: [], nonsingles: [], guide: [] },
   });
-  assert.deepEqual(Object.fromEntries(out.cards.map((r) => [r[0], r[7]])), { 1: 'MC-025', 2: '', 3: '', 4: 'MC-013', 5: 'MC-057', 6: '', 7: 'MC-071', 8: '', 9: '', 10: '', 11: 'MC-090' });
+  assert.deepEqual(Object.fromEntries(out.cards.map((r) => [r[0], r[7]])), { 1: 'MC-025', 2: '', 3: '', 4: 'MC-013', 5: 'MC-057', 6: '', 7: 'MC-071', 8: '', 9: '', 10: '', 11: 'MC-090', 12: '' });
+  assert.deepEqual(out.cards.find((r) => r[0] === 12).slice(3, 5), ['Landorus', 'Mirror Holo']);
   assert.deepEqual(out.report.unlinked, { pokemon: 1, cardType: 2, bundle: 1, claimedTwice: 2 });
   // the deck's own numbering is shown with its total, a bundle with both its numbers
   assert.deepEqual([0, 1, 2, 7].map((i) => out.cards[i][2]), ['025', '025/023', '013/023', '071+072']);

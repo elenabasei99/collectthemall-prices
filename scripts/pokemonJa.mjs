@@ -291,7 +291,8 @@ export function buildJapanese({ groups, tcgdexJa, tcgdexZhTw, species, cm, eurPe
       const eur = u != null && eurPerUsd ? Math.round(u * eurPerUsd * 100) / 100 : null;
       if (cmRow) report.cardmarket++; else if (eur != null) report.tcgplayerOnly++; else report.noPrice++;
       // [productId, set (TCGplayer set id), number, name, version, rarity, dex, tcgdexId, cardmarket, eur]
-      cards.push([c.productId, g.groupId, shown(c), c.name, c.label, c.rarity, dex.length > 1 ? dex : dex[0] ?? 0, tcgdexId, cmRow, eur]);
+      // a label after the number ("Landorus - 398/742 (Mirror Holo)") left the number in the name: off here, after matching
+      cards.push([c.productId, g.groupId, shown(c), c.name.replace(/\s+-\s+[A-Za-z0-9-]*\d+\/[A-Za-z0-9-]+$/, ''), c.label, c.rarity, dex.length > 1 ? dex : dex[0] ?? 0, tcgdexId, cmRow, eur]);
     }
   }
 
