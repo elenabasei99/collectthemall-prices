@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { buildJapanese, cardFacts, cardKey, unprovenTcgdex, cmKey, dexFinder, matchCards, matchExpansions, moveNames, parseCard } from './pokemonJa.mjs';
+import { buildJapanese, cardFacts, cardKey, checkDownload, keepSets, unprovenTcgdex, cmKey, dexFinder, matchCards, matchExpansions, moveNames, parseCard } from './pokemonJa.mjs';
 import { fitPicks, parsePicks, pinEffects } from './pins.mjs';
 
 const species = JSON.parse(readFileSync(new URL('./species.json', import.meta.url), 'utf8')).species;
@@ -180,4 +180,17 @@ test('hand picks: only a product of the listing group is taken, and every price 
     { ja: { cards: [row(1, 10, 7), row(2, null), row(3, 12, 1)] }, asia: { a: [11, 5, 5], b: [12, 1, 1] } },
   );
   assert.deepEqual([effects.listings.map((x) => [x.id, x.now]), effects.cards.map((x) => x.id)], [[[1, [10, 7]], [2, [null, null]]], ['a']]);
+});
+
+test('an incomplete download is refused or filled from yesterday', () => {
+  const groups = Array.from({ length: 20 }, (_, i) => ({ groupId: i, products: [], prices: [] }));
+  const lists = { tcgdexJa: Array(13000).fill({}), tcgdexZhTw: Array(7000).fill({}), eurPerUsd: 0.9 };
+  groups[3].prices = null; // products read, prices not: the set counts as not read
+  assert.deepEqual(checkDownload({ groups, ...lists }).missing, [3]);
+  assert.throws(() => checkDownload({ groups, ...lists, tcgdexJa: [] }), /only 0 Japanese/);
+  assert.throws(() => checkDownload({ groups, ...lists, tcgdexZhTw: null }), /Traditional Chinese/);
+  assert.throws(() => checkDownload({ groups: groups.map((g, i) => (i < 4 ? { ...g, products: null } : g)), ...lists }), /4 sets/);
+  const ja = { sets: {}, cards: [[1, 7]], unproven: [1], report: {} };
+  keepSets(ja, [3], { sets: { 3: ['S'] }, cards: [[2, 3], [4, 3], [5, 9]] }, [2, 5]);
+  assert.deepEqual([ja.cards.map((r) => r[0]), ja.unproven, ja.sets, ja.report.keptFromYesterday], [[1, 2, 4], [1, 2], { 3: ['S'] }, { sets: 1, cards: 2 }]);
 });

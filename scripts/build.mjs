@@ -3,7 +3,7 @@
 // Writes data/onepiece.json, data/sealed.json, data/meta.json and, once a week, data/history/<date>.csv.
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { buildJapanese, cardFacts, downloadJapanese, unprovenTcgdex } from './pokemonJa.mjs';
+import { buildJapanese, cardFacts, downloadJapanese, keepSets, unprovenTcgdex } from './pokemonJa.mjs';
 import { downloadEnglish, matchEnglishImages } from './pokemonImages.mjs';
 import { buildReleaseDates, downloadReleaseSources } from './releaseDates.mjs';
 import { downloadOnePieceGroups, matchOnePieceImages } from './onepieceImages.mjs';
@@ -493,13 +493,8 @@ async function main() {
     // Sets tcgcsv didn't give today (up to a tenth may fail): yesterday's cards of those sets, so they don't drop out
     // of the catalogue (price, picture, search) for a day.
     if (downloaded.missing.length) {
-      const miss = new Set(downloaded.missing);
-      let before = null;
-      try { before = JSON.parse(await readFile(join(OUT, 'pokemon', 'ja.json'), 'utf8')); } catch { /* first run */ }
-      const keptCards = (before?.cards ?? []).filter((r) => miss.has(r[1]));
-      ja.cards.push(...keptCards);
-      for (const id of miss) if (before?.sets?.[id] && !ja.sets[id]) ja.sets[id] = before.sets[id];
-      ja.report.keptFromYesterday = { sets: miss.size, cards: keptCards.length };
+      const yesterday = (name) => readFile(join(OUT, 'pokemon', name), 'utf8').then(JSON.parse).catch(() => null); // first run: none
+      keepSets(ja, downloaded.missing, await yesterday('ja.json'), (await yesterday('ja-unproven.json'))?.listings ?? []);
     }
     if (ja.cards.length < 20000) throw new Error(`only ${ja.cards.length} Japanese cards`);
     await mkdir(join(OUT, 'pokemon'), { recursive: true });
@@ -511,7 +506,7 @@ async function main() {
     await writeFile(join(OUT, 'pokemon', 'tcgdex-dex.json'), JSON.stringify({ updated, columns: ['id', 'name', 'image'], ...ja.tcgdexDex }));
     jaBuilt = { ...ja, tcgdexJa: downloaded.tcgdexJa, tcgdexZhTw: downloaded.tcgdexZhTw };
     console.log(`Japanese Pokémon: ${JSON.stringify(ja.report)}`);
-    done('Japanese Pokémon catalogue', { unlinked: ja.report.unlinked, unproven: ja.report.unproven, ...(ja.report.badPins ? { badPins: ja.report.badPins } : {}), cards: ja.report.cards, cardmarket: ja.report.cardmarket, tcgplayerOnly: ja.report.tcgplayerOnly, ...(ja.report.keptFromYesterday ? { keptFromYesterday: ja.report.keptFromYesterday } : {}) });
+    done('Japanese Pokémon catalogue', { unlinked: ja.report.unlinked, unproven: ja.unproven.length, ...(ja.report.badPins ? { badPins: ja.report.badPins } : {}), cards: ja.report.cards, cardmarket: ja.report.cardmarket, tcgplayerOnly: ja.report.tcgplayerOnly, ...(ja.report.keptFromYesterday ? { keptFromYesterday: ja.report.keptFromYesterday } : {}) });
   } catch (err) {
     keptPart('Japanese Pokémon catalogue', err);
   }
@@ -579,15 +574,20 @@ async function main() {
       console.log(`TCGdex ${name}: ${Object.keys(cards).length} cards priced`);
       done(`Pokémon prices (${name})`, { cards: Object.keys(cards).length, ...fixed });
     }
-    // which Japanese prices rest on an unconfirmed Cardmarket pair: the app only says so, no price reads this file
-    if (jaBuilt) {
-      const asia = JSON.parse(await readFile(join(OUT, 'pokemon', 'tcgdex-asia.json'), 'utf8')).cards;
-      await writeFile(join(OUT, 'pokemon', 'ja-unproven.json'), JSON.stringify({
-        updated, listings: jaBuilt.unproven, tcgdex: unprovenTcgdex(jaBuilt, asia, jaBuilt.tcgdexJa, jaBuilt.tcgdexZhTw),
-      }));
-    }
   } catch (err) {
     keptPart('Pokémon prices', err);
+  }
+
+  // Which Japanese prices rest on an unconfirmed Cardmarket pair: the app only says so, no price reads this file. Made
+  // for the catalogue and Asian prices now on disk; without today's catalogue, yesterday's list stays beside it.
+  try {
+    if (!jaBuilt) throw new Error('the Japanese catalogue was not built today');
+    const asia = JSON.parse(await readFile(join(OUT, 'pokemon', 'tcgdex-asia.json'), 'utf8')).cards;
+    const tcgdex = unprovenTcgdex(jaBuilt, asia, jaBuilt.tcgdexJa, jaBuilt.tcgdexZhTw);
+    await writeFile(join(OUT, 'pokemon', 'ja-unproven.json'), JSON.stringify({ updated, listings: jaBuilt.unproven, tcgdex }));
+    done('Japanese unconfirmed prices', { listings: jaBuilt.unproven.length, tcgdex: tcgdex.length });
+  } catch (err) {
+    keptPart('Japanese unconfirmed prices', err);
   }
 
   // Pokémon printings (additive: a file of its own, the legacy files above are written as before and not read back for

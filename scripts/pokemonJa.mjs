@@ -423,13 +423,11 @@ export async function downloadJapanese() {
   await pool(groups, 4, async (g) => {
     const [products, prices] = await Promise.all([
       getJson(`https://tcgcsv.com/tcgplayer/85/${g.groupId}/products`).then((d) => d.results).catch(() => null),
-      getJson(`https://tcgcsv.com/tcgplayer/85/${g.groupId}/prices`).then((d) => d.results).catch(() => []),
+      getJson(`https://tcgcsv.com/tcgplayer/85/${g.groupId}/prices`).then((d) => d.results).catch(() => null),
     ]);
     g.products = products;
     g.prices = prices;
   });
-  const missing = groups.filter((g) => !g.products).length;
-  if (missing > groups.length / 10) throw new Error(`tcgcsv: ${missing} sets could not be read`);
   const [tcgdexJa, tcgdexZhTw, ecb] = await Promise.all([
     getJson('https://api.tcgdex.net/v2/ja/cards'),
     getJson('https://api.tcgdex.net/v2/zh-tw/cards'),
@@ -439,5 +437,31 @@ export async function downloadJapanese() {
   if (!usd) throw new Error('ECB: no USD rate');
   // a sane rate only: a wrong one would skew every price converted from dollars
   if (!(Number(usd[1]) > 0.5 && Number(usd[1]) < 2)) throw new Error(`ECB: unlikely USD rate ${usd[1]}`);
-  return { groups: groups.filter((g) => g.products), missing: groups.filter((g) => !g.products).map((g) => g.groupId), tcgdexJa, tcgdexZhTw, eurPerUsd: 1 / Number(usd[1]) };
+  return checkDownload({ groups, tcgdexJa, tcgdexZhTw, eurPerUsd: 1 / Number(usd[1]) });
+}
+
+/**
+ * A download fit to build from. A set without its products or its prices counts as not read (its cards of yesterday are
+ * kept: without prices they would lose their estimates and pair their mirrors blind); more than a tenth of them, or a
+ * short TCGdex list (every link would go), keeps yesterday's files.
+ */
+export function checkDownload({ groups, tcgdexJa, tcgdexZhTw, eurPerUsd }) {
+  const read = groups.filter((g) => g.products && g.prices);
+  const missing = groups.filter((g) => !(g.products && g.prices)).map((g) => g.groupId);
+  if (missing.length > groups.length / 10) throw new Error(`tcgcsv: ${missing.length} sets could not be read`);
+  for (const [name, list, least] of [['Japanese', tcgdexJa, 12000], ['Traditional Chinese', tcgdexZhTw, 6500]]) {
+    if (!Array.isArray(list) || list.length < least) throw new Error(`TCGdex: only ${list?.length} ${name} cards`);
+  }
+  return { groups: read, missing, tcgdexJa, tcgdexZhTw, eurPerUsd };
+}
+
+/** Adds yesterday's cards (ja.json) of the sets not read today, with their marks as unconfirmed (ja-unproven.json's listings). */
+export function keepSets(ja, missing, before, unprovenBefore) {
+  const miss = new Set(missing);
+  const cards = (before?.cards ?? []).filter((r) => miss.has(r[1]));
+  ja.cards.push(...cards);
+  for (const id of miss) if (before?.sets?.[id] && !ja.sets[id]) ja.sets[id] = before.sets[id];
+  const doubted = new Set(unprovenBefore);
+  ja.unproven.push(...cards.filter((r) => doubted.has(r[0])).map((r) => r[0]));
+  ja.report.keptFromYesterday = { sets: miss.size, cards: cards.length };
 }
