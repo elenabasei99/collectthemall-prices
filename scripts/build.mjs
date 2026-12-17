@@ -254,6 +254,12 @@ const isReprint = (c) => /_r\d+$/i.test(c.card_image_id) || /\(Reprint\)/i.test(
 const byNumber = (a, b) => (a === b ? 0 : a === Infinity ? 1 : b === Infinity ? -1 : a - b);
 
 /**
+ * The sets whose reprints are priced by their own products only. It never loses a set: on a day OPTCG can't be read,
+ * a reprint in a dropped set would take the original card's price (most sets have no rows in byId to be kept by).
+ */
+export const reprintSetsOf = (available, kept, previous) => [...new Set([...Object.keys(available), ...kept, ...(previous ?? [])])].sort();
+
+/**
  * Cards a set reprints from other sets (every PRB card, Extra Booster and deck reprints, special cards in boosters).
  * Cardmarket lists them in the reprinting set's own English and Japanese expansions, every version under the same
  * name; OPTCG tells the versions apart and has a (US) market price for each. Within one card code, versions and
@@ -389,7 +395,7 @@ async function main() {
     kept.add(setId);
     byId[key] = Object.fromEntries(Object.entries(langs).map(([lang, row]) => [lang, [row[0], ...priceRow(guidePrice.get(row[0]))]]));
   }
-  const reprintSets = [...new Set([...Object.keys(available), ...kept])].sort();
+  const reprintSets = reprintSetsOf(available, kept, previous.reprintSets);
   if (optcgError || kept.size) keptPart('One Piece reprints', optcgError ?? `OPTCG didn't give: ${[...kept].join(', ')}`);
   else done('One Piece reprints', { versions: report.matched, sets: report.sets, unmatchedCodes: report.unmatched.length });
   console.log(`Reprints: ${report.matched} versions matched in ${report.sets} sets; ${report.unmatched.length} codes left unmatched; kept from yesterday: ${[...kept].join(', ') || 'none'}; sets without a Cardmarket expansion: ${report.noExpansion.join(', ') || 'none'}.`);

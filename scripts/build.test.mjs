@@ -1,6 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { appIds, buildOnePiece, buildReprints, buildSealed, indexOnePiece, orderVersions, setPrefixes } from './build.mjs';
+import { appIds, buildOnePiece, buildReprints, buildSealed, indexOnePiece, orderVersions, reprintSetsOf, setPrefixes } from './build.mjs';
+
+test('a day OPTCG cannot be read does not drop sets from the reprint list', () => {
+  const yesterday = ['EB-03', 'OP-05', 'ST-01'];
+  assert.deepEqual(reprintSetsOf({}, new Set(['OP-05']), yesterday), yesterday);
+  assert.deepEqual(reprintSetsOf({ 'OP-16': [], 'EB-03': [] }, new Set(), yesterday), ['EB-03', 'OP-05', 'OP-16', 'ST-01']);
+  assert.deepEqual(reprintSetsOf({ 'OP-01': [] }, new Set(), undefined), ['OP-01']); // first run
+});
 
 test('One Piece versions are split by English and Japanese expansion, in product order', () => {
   const singles = [
