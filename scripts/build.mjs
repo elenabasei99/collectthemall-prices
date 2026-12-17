@@ -3,7 +3,7 @@
 // Writes data/onepiece.json, data/sealed.json, data/meta.json and, once a week, data/history/<date>.csv.
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { buildJapanese, downloadJapanese } from './pokemonJa.mjs';
+import { buildJapanese, cardFacts, downloadJapanese } from './pokemonJa.mjs';
 import { downloadEnglish, matchEnglishImages } from './pokemonImages.mjs';
 import { buildReleaseDates, downloadReleaseSources } from './releaseDates.mjs';
 import { downloadOnePieceGroups, matchOnePieceImages } from './onepieceImages.mjs';
@@ -477,11 +477,17 @@ async function main() {
   // Japanese Pokémon catalogue (TCGplayer via tcgcsv.com, matched to Cardmarket). If a source can't be read today,
   // yesterday's files stay as they are.
   let jaGroups = null;
+  // TCGdex's card files, cloned once for this and the steps below
+  let tcgdexClone = null;
+  const tcgdexDirs = () => (tcgdexClone ??= cloneTcgdex(process.env.TCGDEX_DIR ?? join(tmpdir(), 'tcgdex-cards-database')));
   try {
     const species = JSON.parse(await readFile(new URL('./species.json', import.meta.url), 'utf8')).species;
     const downloaded = await downloadJapanese();
     jaGroups = downloaded.groups;
-    const ja = buildJapanese({ ...downloaded, species, cm: { singles: pkSingles.products, nonsingles: pkSealed.products, guide: pkGuide.priceGuides } });
+    // TCGdex's card types keep a listing from being linked to another card: without them, yesterday's files stay
+    const facts = new Map((await readDataFolder(tcgdexDirs().asia, cardFacts)).map((c) => [c.id, c]));
+    if (facts.size < 8000) throw new Error(`only ${facts.size} TCGdex Asian card files`);
+    const ja = buildJapanese({ ...downloaded, species, facts, cm: { singles: pkSingles.products, nonsingles: pkSealed.products, guide: pkGuide.priceGuides } });
     // Sets tcgcsv didn't give today (up to a tenth may fail): yesterday's cards of those sets, so they don't drop out
     // of the catalogue (price, picture, search) for a day.
     if (downloaded.missing.length) {
@@ -534,7 +540,7 @@ async function main() {
   // Prices of every card TCGdex lists (Cardmarket's guide for the product each card names), one file per language, so
   // the app reads one file instead of asking TCGdex card by card. Kept from yesterday if TCGdex's data can't be read.
   try {
-    const dirs = cloneTcgdex(process.env.TCGDEX_DIR ?? join(tmpdir(), 'tcgdex-cards-database'));
+    const dirs = tcgdexDirs();
     const fixes = JSON.parse(await readFile(new URL('./productFixes.json', import.meta.url), 'utf8')).fixes;
     const species = JSON.parse(await readFile(new URL('./species.json', import.meta.url), 'utf8')).species;
     const eur = new Map(pkGuide.priceGuides.map((g) => [g.idProduct, g.avg30 || g.trend]));
@@ -579,7 +585,7 @@ async function main() {
   // filters for each: TCGdex's own variant objects, no price pairing. Links are frozen in yesterday's file; a reviewed pin
   // changes one and a reviewed alias carries a renamed print's. Nothing reads this file yet.
   try {
-    const dirs = cloneTcgdex(process.env.TCGDEX_DIR ?? join(tmpdir(), 'tcgdex-cards-database'));
+    const dirs = tcgdexDirs();
     const read = async (name) => JSON.parse(await readFile(new URL(`./${name}`, import.meta.url), 'utf8'));
     let previous = null;
     try { previous = JSON.parse(await readFile(join(OUT, 'pokemon', 'pokemon-printings.json'), 'utf8')); } catch (err) { if (err.code !== 'ENOENT') throw new Error(`pokemon-printings.json can't be read: not replaced`); }
@@ -631,7 +637,7 @@ async function main() {
     const printings = JSON.parse(await readFile(join(OUT, 'pokemon', 'pokemon-printings.json'), 'utf8'));
     const status = new Map();
     for (const [set, lists] of Object.entries(printings.families.en.sets)) for (const k of ['n', 'f']) for (const id of unpackIds(lists[k] ?? [])) status.set(`${set}-${id}`, k);
-    const dirs = cloneTcgdex(process.env.TCGDEX_DIR ?? join(tmpdir(), 'tcgdex-cards-database'));
+    const dirs = tcgdexDirs();
     const cards = await readDataFolder(dirs.en, (text) => ({ tp: Number(/\btcgplayer\s*:\s*(\d+)/.exec(text)?.[1]) || null }));
     const { file, report } = buildEvidence({ cards, statusOf: (id) => status.get(id), groups: tpEnglish.groups, paired: tpEnglish.paired, unread: tpEnglish.unread, updated });
     if (file.count < 2000) throw new Error(`only ${file.count} cards with evidence`);

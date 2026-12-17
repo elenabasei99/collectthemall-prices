@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { buildJapanese, cardKey, cmKey, dexFinder, matchCards, matchExpansions, moveNames, parseCard } from './pokemonJa.mjs';
+import { buildJapanese, cardFacts, cardKey, cmKey, dexFinder, matchCards, matchExpansions, moveNames, parseCard } from './pokemonJa.mjs';
 
 const species = JSON.parse(readFileSync(new URL('./species.json', import.meta.url), 'utf8')).species;
 const product = (productId, name, ext) => ({ productId, name, extendedData: Object.entries(ext).map(([n, value]) => ({ name: n, value })) });
@@ -12,7 +12,7 @@ test('TCGplayer cards: name, version, number, abilities and attacks', () => {
     Description: '<strong>Ability: Sky Circus</strong> If you played …',
     'Attack 1': "[Colorless][Colorless][Colorless] Wind Shard<br> This attack does 60 damage to 1 of your opponent's Benched Pokémon.",
   }));
-  assert.deepEqual(c, { productId: 1, name: 'Rowlet', label: '', number: '001', rarity: '', kind: 'pokemon', moves: ['Sky Circus', 'Wind Shard'] });
+  assert.deepEqual(c, { productId: 1, name: 'Rowlet', label: '', number: '001', full: '001/190', type: 'Grass', hp: true, rarity: '', kind: 'pokemon', moves: ['Sky Circus', 'Wind Shard'] });
   const mirror = parseCard(product(2, 'Cobalion (Mirror Holofoil)', { Number: '085/171', CardType: 'Metal', HP: '120', 'Attack 1': '[Metal] Quick Guard<br> Prevent …', 'Attack 2': '[Metal][Metal] Revenge Blast (30+)<br> …' }));
   assert.equal(mirror.name, 'Cobalion'); assert.equal(mirror.label, 'Mirror Holofoil'); assert.deepEqual(mirror.moves, ['Quick Guard', 'Revenge Blast']);
   assert.deepEqual(moveNames({ 'Attack 1': '2', 'Attack 2': '[Grass] Bind Down (10)<br> …' }), ['Bind Down']);
@@ -100,4 +100,26 @@ test('catalogue rows: TCGdex twin, Pokédex number, Cardmarket price, else TCGpl
   assert.deepEqual(out.cards[1], [11, 1, '002', 'Dartrix', '', '', 723, '', null, 1.8]);
   assert.deepEqual(out.tcgdexDex.ja[722], [['S4a-001', 'モクロー', 'https://assets.tcgdex.net/ja/S/S4a/001']]);
   assert.deepEqual(out.tcgdexDex['zh-tw'][722], [['S4a-001', '木木梟', '']]);
+});
+
+test('a listing is linked to a TCGdex card only when nothing says it is another card', () => {
+  const mon = (id, name, number, type = 'Grass', hp = type.startsWith('Trainer') ? undefined : '60') => product(id, name, { Number: number, CardType: type, ...(hp ? { HP: hp } : {}) });
+  const tcgdexJa = [['025', 'ピカチュウ'], ['013', 'モクロー'], ['057', 'ボタン'], ['071', '伝説の海溝'], ['080', '招待'], ['090', 'ダブルエネルギー']].map(([n, name]) => ({ id: `MC-${n}`, localId: n, name }));
+  const facts = new Map([['MC-025', { category: 'Pokemon' }], ['MC-013', cardFacts('category: "Pokemon",')], ['MC-057', { category: 'Trainer' }], ['MC-071', { category: 'Trainer' }], ['MC-090', { category: 'Energy' }]]);
+  const products = [
+    mon(1, 'Pikachu', '025/742'), mon(2, 'Rowlet', '025/023'), // another Pokémon under the number
+    mon(3, 'Potion', '013/023', 'Trainer - Item'), mon(4, 'Rowlet', '013/742'), // a trainer where TCGdex has a Pokémon
+    mon(5, 'Penny', '057/742', 'Trainer - Supporter'), mon(6, "Taipei's Pikachu", '057/023', 'Lightning'),
+    mon(7, 'Trench', '071/742', 'Trainer - Stadium'), mon(8, 'Trench [Set of 2]', '071/742 / 072/742', 'Trainer - Stadium'),
+    mon(9, 'First Invitation', '080/742', 'Trainer - Item'), mon(10, 'Second Invitation', '080/742', 'Trainer - Item'), // nothing tells them apart
+    mon(11, 'Turbo Energy', '090/742', 'Colorless', null), // a special Energy typed by its colour
+  ];
+  const out = buildJapanese({
+    groups: [{ groupId: 1, name: 'MC: Start Deck', abbreviation: 'MC', publishedOn: '', products, prices: [] }], species, eurPerUsd: 0.9,
+    tcgdexJa, tcgdexZhTw: [], facts, cm: { singles: [], nonsingles: [], guide: [] },
+  });
+  assert.deepEqual(Object.fromEntries(out.cards.map((r) => [r[0], r[7]])), { 1: 'MC-025', 2: '', 3: '', 4: 'MC-013', 5: 'MC-057', 6: '', 7: 'MC-071', 8: '', 9: '', 10: '', 11: 'MC-090' });
+  assert.deepEqual(out.report.unlinked, { pokemon: 1, cardType: 2, bundle: 1, claimedTwice: 2 });
+  // the deck's own numbering is shown with its total, a bundle with both its numbers
+  assert.deepEqual([0, 1, 2, 7].map((i) => out.cards[i][2]), ['025', '025/023', '013/023', '071+072']);
 });

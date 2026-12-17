@@ -42,7 +42,49 @@ export function parseCard(p) {
   const name = raw.replace(/\s*\([^)]*\)/g, '').trim();
   const number = String(e.Number).split('/')[0].trim();
   const kind = /^trainer/i.test(type) ? 'trainer' : /energy/i.test(type) && !e.HP ? 'energy' : 'pokemon';
-  return { productId: p.productId, name, label, number, rarity: e.Rarity && e.Rarity !== 'None' ? e.Rarity : '', kind, moves: moveNames(e) };
+  return { productId: p.productId, name, label, number, full: String(e.Number).trim(), type: type.trim(), hp: !!e.HP, rarity: e.Rarity && e.Rarity !== 'None' ? e.Rarity : '', kind, moves: moveNames(e) };
+}
+
+/* ------------------------------------------------------------------ which TCGdex card a listing is */
+
+/** What TCGdex's own card file says about a card (passed to readDataFolder). */
+export const cardFacts = (text) => ({ category: /\bcategory\s*:\s*['"](\w+)['"]/.exec(text)?.[1] ?? '' });
+
+/** Listings with another card's set code and number that nothing in the data tells apart: checked by hand. */
+const NOT_THAT_CARD = new Set([
+  573687, // "Dust Island" 089/095: SM10-089 is 格闘道場, Martial Arts Dojo (TCGdex's own Cardmarket link, 557447)
+]);
+
+/** A product of two cards at once: "[Set of 2]", numbered "071/076 / 072/076". */
+const isBundle = (c) => /\s\/\s/.test(c.full) || /\[set of/i.test(c.name);
+
+/**
+ * Why a listing is not the TCGdex card that has its set code and number, or null when nothing says so. Only what both
+ * sides state is compared (a card type, a Pokémon in the name): something missing never counts against. TCGdex's
+ * Pokédex numbers are not used: some are wrong (S6K-017, SV-P-132), its Japanese names are not.
+ */
+export function mismatch(c, jaName, category, findEn, findJa) {
+  if (NOT_THAT_CARD.has(c.productId)) return 'byHand';
+  if (isBundle(c)) return 'bundle';
+  if (/^trainer/i.test(c.type) && category === 'Pokemon') return 'cardType';
+  const ours = c.kind === 'pokemon' ? findEn(c.name) : [], theirs = findJa(jaName);
+  // the other way round needs a Pokémon's name and HP: TCGplayer types a special Energy by its colour
+  if (c.hp && ours.length && (category === 'Trainer' || category === 'Energy') && !/trainer|energy/i.test(c.type)) return 'cardType';
+  if (ours.length && theirs.length && !ours.some((d) => theirs.includes(d))) return 'pokemon';
+  return null;
+}
+
+/**
+ * The number totals of a set's second numbering (MC has 001/742 and, for one deck, 001/023): a total other than the
+ * set's main one, used by several cards, whose numbers the main one also uses. Those cards are shown with the total.
+ */
+export function secondNumberings(cards) {
+  const total = (c) => c.full.split('/')[1]?.trim() ?? '';
+  const counts = new Map();
+  for (const c of cards) if (!isBundle(c)) counts.set(total(c), (counts.get(total(c)) ?? 0) + 1);
+  const main = [...counts].sort((a, b) => b[1] - a[1])[0]?.[0];
+  const used = new Set(cards.filter((c) => total(c) === main).map((c) => c.number));
+  return new Set([...counts].filter(([t, n]) => t !== main && n > 1 && cards.some((c) => total(c) === t && used.has(c.number))).map(([t]) => t));
 }
 
 /** The key two listings of the same card share: its name and its abilities and attacks. */
@@ -185,7 +227,7 @@ const numKey = (set, number) => `${String(set).toLowerCase()}|${String(number).r
  * tcgdexJa: TCGdex's Japanese card list ({ id, localId, name, image }); species: Pokémon names;
  * cm: { singles, nonsingles, guide } (Cardmarket Pokémon); eurPerUsd: today's rate.
  */
-export function buildJapanese({ groups, tcgdexJa, tcgdexZhTw, species, cm, eurPerUsd, order = 'number' }) {
+export function buildJapanese({ groups, tcgdexJa, tcgdexZhTw, species, cm, eurPerUsd, order = 'number', facts = new Map() }) {
   const findEn = dexFinder(species, 1);
   const findJa = dexFinder(species, 2);
   const findZh = dexFinder(species, 3);
@@ -206,9 +248,22 @@ export function buildJapanese({ groups, tcgdexJa, tcgdexZhTw, species, cm, eurPe
   for (const p of cm.singles) cmByExp.set(p.idExpansion, [...(cmByExp.get(p.idExpansion) ?? []), p]);
 
   const tcgdexBySetNumber = new Map(tcgdexJa.map((c) => [numKey(c.id.slice(0, c.id.length - c.localId.length - 1), c.localId), c.id]));
+  const jaName = new Map(tcgdexJa.map((c) => [c.id, c.name]));
+  // Which listing is which TCGdex card, decided over all sets before any row is written.
+  const link = new Map(), unlinked = {};
+  for (const g of parsed) for (const c of g.cards) {
+    const id = tcgdexBySetNumber.get(numKey(g.code, c.number));
+    if (!id) continue;
+    const why = mismatch(c, jaName.get(id), facts.get(id)?.category, findEn, findJa);
+    if (why) unlinked[why] = (unlinked[why] ?? 0) + 1; else link.set(c.productId, id);
+  }
+  // Two plain listings still claiming one card: neither is it (never the last one read).
+  const claims = new Map();
+  for (const g of parsed) for (const c of g.cards) if (!c.label && link.has(c.productId)) claims.set(link.get(c.productId), [...(claims.get(link.get(c.productId)) ?? []), c.productId]);
+  for (const ids of claims.values()) if (ids.length > 1) for (const p of ids) { link.delete(p); unlinked.claimedTwice = (unlinked.claimedTwice ?? 0) + 1; }
   const sets = {};
   const cards = [];
-  const report = { sets: parsed.length, cards: 0, inTcgdex: 0, cardmarket: 0, tcgplayerOnly: 0, noPrice: 0, setsOnCardmarket: expansions.size };
+  const report = { sets: parsed.length, cards: 0, inTcgdex: 0, cardmarket: 0, tcgplayerOnly: 0, noPrice: 0, setsOnCardmarket: expansions.size, unlinked };
   for (const g of parsed) {
     if (!g.cards.length) continue;
     // Keyed by TCGplayer's set id: several sets share a code (or have none). [name, release day, code]
@@ -216,9 +271,11 @@ export function buildJapanese({ groups, tcgdexJa, tcgdexZhTw, species, cm, eurPe
     const exp = expansions.get(g.groupId);
     const usd = (id) => g.usdBy.get(id) ?? null;
     const matched = exp ? matchCards(g.cards, cmByExp.get(exp.exp) ?? [], usd, cmValue, order) : new Map();
+    const second = secondNumberings(g.cards);
+    const shown = (c) => (isBundle(c) ? c.full.split(/\s\/\s/).map((n) => n.split('/')[0].trim()).join('+') : second.has(c.full.split('/')[1]?.trim()) ? c.full : c.number);
     for (const c of g.cards) {
       report.cards++;
-      const tcgdexId = tcgdexBySetNumber.get(numKey(g.code, c.number)) ?? '';
+      const tcgdexId = link.get(c.productId) ?? '';
       if (tcgdexId) report.inTcgdex++;
       const dex = c.kind === 'pokemon' ? findEn(c.name) : [];
       const m = matched.get(c.productId);
@@ -234,7 +291,7 @@ export function buildJapanese({ groups, tcgdexJa, tcgdexZhTw, species, cm, eurPe
       const eur = u != null && eurPerUsd ? Math.round(u * eurPerUsd * 100) / 100 : null;
       if (cmRow) report.cardmarket++; else if (eur != null) report.tcgplayerOnly++; else report.noPrice++;
       // [productId, set (TCGplayer set id), number, name, version, rarity, dex, tcgdexId, cardmarket, eur]
-      cards.push([c.productId, g.groupId, c.number, c.name, c.label, c.rarity, dex.length > 1 ? dex : dex[0] ?? 0, tcgdexId, cmRow, eur]);
+      cards.push([c.productId, g.groupId, shown(c), c.name, c.label, c.rarity, dex.length > 1 ? dex : dex[0] ?? 0, tcgdexId, cmRow, eur]);
     }
   }
 
