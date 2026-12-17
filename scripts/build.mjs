@@ -3,7 +3,7 @@
 // Writes data/onepiece.json, data/sealed.json, data/meta.json and, once a week, data/history/<date>.csv.
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { buildJapanese, cardFacts, downloadJapanese } from './pokemonJa.mjs';
+import { buildJapanese, cardFacts, downloadJapanese, unprovenTcgdex } from './pokemonJa.mjs';
 import { downloadEnglish, matchEnglishImages } from './pokemonImages.mjs';
 import { buildReleaseDates, downloadReleaseSources } from './releaseDates.mjs';
 import { downloadOnePieceGroups, matchOnePieceImages } from './onepieceImages.mjs';
@@ -477,6 +477,7 @@ async function main() {
   // Japanese Pokémon catalogue (TCGplayer via tcgcsv.com, matched to Cardmarket). If a source can't be read today,
   // yesterday's files stay as they are.
   let jaGroups = null;
+  let jaBuilt = null; // today's Japanese catalogue, for the list of unconfirmed prices written after the price files
   // TCGdex's card files, cloned once for this and the steps below
   let tcgdexClone = null;
   const tcgdexDirs = () => (tcgdexClone ??= cloneTcgdex(process.env.TCGDEX_DIR ?? join(tmpdir(), 'tcgdex-cards-database')));
@@ -487,7 +488,8 @@ async function main() {
     // TCGdex's card types keep a listing from being linked to another card: without them, yesterday's files stay
     const facts = new Map((await readDataFolder(tcgdexDirs().asia, cardFacts)).map((c) => [c.id, c]));
     if (facts.size < 8000) throw new Error(`only ${facts.size} TCGdex Asian card files`);
-    const ja = buildJapanese({ ...downloaded, species, facts, cm: { singles: pkSingles.products, nonsingles: pkSealed.products, guide: pkGuide.priceGuides } });
+    const { pins } = JSON.parse(await readFile(new URL('./japanesePins.json', import.meta.url), 'utf8'));
+    const ja = buildJapanese({ ...downloaded, species, facts, pins, cm: { singles: pkSingles.products, nonsingles: pkSealed.products, guide: pkGuide.priceGuides } });
     // Sets tcgcsv didn't give today (up to a tenth may fail): yesterday's cards of those sets, so they don't drop out
     // of the catalogue (price, picture, search) for a day.
     if (downloaded.missing.length) {
@@ -507,8 +509,9 @@ async function main() {
       sets: ja.sets, cards: ja.cards,
     }));
     await writeFile(join(OUT, 'pokemon', 'tcgdex-dex.json'), JSON.stringify({ updated, columns: ['id', 'name', 'image'], ...ja.tcgdexDex }));
+    jaBuilt = { ...ja, tcgdexJa: downloaded.tcgdexJa, tcgdexZhTw: downloaded.tcgdexZhTw };
     console.log(`Japanese Pokémon: ${JSON.stringify(ja.report)}`);
-    done('Japanese Pokémon catalogue', { unlinked: ja.report.unlinked, cards: ja.report.cards, cardmarket: ja.report.cardmarket, tcgplayerOnly: ja.report.tcgplayerOnly, ...(ja.report.keptFromYesterday ? { keptFromYesterday: ja.report.keptFromYesterday } : {}) });
+    done('Japanese Pokémon catalogue', { unlinked: ja.report.unlinked, unproven: ja.report.unproven, ...(ja.report.badPins ? { badPins: ja.report.badPins } : {}), cards: ja.report.cards, cardmarket: ja.report.cardmarket, tcgplayerOnly: ja.report.tcgplayerOnly, ...(ja.report.keptFromYesterday ? { keptFromYesterday: ja.report.keptFromYesterday } : {}) });
   } catch (err) {
     keptPart('Japanese Pokémon catalogue', err);
   }
@@ -575,6 +578,13 @@ async function main() {
       await writeFile(join(OUT, 'pokemon', `tcgdex-${name}.json`), JSON.stringify({ updated, columns, cards }));
       console.log(`TCGdex ${name}: ${Object.keys(cards).length} cards priced`);
       done(`Pokémon prices (${name})`, { cards: Object.keys(cards).length, ...fixed });
+    }
+    // which Japanese prices rest on an unconfirmed Cardmarket pair: the app only says so, no price reads this file
+    if (jaBuilt) {
+      const asia = JSON.parse(await readFile(join(OUT, 'pokemon', 'tcgdex-asia.json'), 'utf8')).cards;
+      await writeFile(join(OUT, 'pokemon', 'ja-unproven.json'), JSON.stringify({
+        updated, listings: jaBuilt.unproven, tcgdex: unprovenTcgdex(jaBuilt, asia, jaBuilt.tcgdexJa, jaBuilt.tcgdexZhTw),
+      }));
     }
   } catch (err) {
     keptPart('Pokémon prices', err);

@@ -1,0 +1,4 @@
+{
+  "about": "Japanese listings whose Cardmarket product was checked by hand: {\"<TCGplayer product id>\": [<Cardmarket idProduct, or null for none of them>, \"what settles it\"]}. Never fill it from the build's own pairing.",
+  "pins": {}
+}

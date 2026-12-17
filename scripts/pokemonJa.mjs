@@ -174,6 +174,69 @@ export function matchExpansions(groups, cmSingles, cmNonsingles) {
   return out;
 }
 
+/**
+ * japanesePins.json, { "<TCGplayer product>": [Cardmarket product or null for "none", "what settles it"] }, checked against
+ * today's catalogues: a pin naming an unknown product, or a product another plain listing is pinned to, is left out.
+ */
+export function readPins(pins, singles, groups) {
+  const known = new Set(singles.map((p) => p.idProduct));
+  const mirror = new Set(groups.flatMap((g) => g.cards).filter((c) => REVERSE.test(c.label)).map((c) => c.productId));
+  const uses = new Map();
+  for (const [id, [product]] of Object.entries(pins)) if (product != null && !mirror.has(Number(id))) uses.set(product, (uses.get(product) ?? 0) + 1);
+  const good = new Map(), bad = [];
+  for (const [id, [product]] of Object.entries(pins)) {
+    if (product == null || (known.has(product) && (mirror.has(Number(id)) || uses.get(product) === 1))) good.set(Number(id), product);
+    else bad.push(Number(id));
+  }
+  return { pins: good, bad };
+}
+
+/**
+ * A pair made by order stands on its own when the TCGdex card the listing is linked to names that very product in its own
+ * file (not the checked price file, which is written from these pairs): in the set's expansion, same name, one listing.
+ */
+function proveByTcgdex(cards, matched, doubt, { link, facts, exp, product }) {
+  const named = cards.flatMap((c) => {
+    const p = doubt.has(c.productId) ? facts.get(link.get(c.productId))?.product : null;
+    const cmp = p != null && matched.get(c.productId)?.[0] === p ? product.get(p) : null;
+    return cmp && cmp.idExpansion === exp && nameKey(cmKey(cmp.name)) === squash(c.name) ? [[c.productId, p]] : [];
+  });
+  const times = new Map(); for (const [, p] of named) times.set(p, (times.get(p) ?? 0) + 1);
+  for (const [id, p] of named) if (times.get(p) === 1) doubt.delete(id);
+}
+
+/** A mirror or ball version is proven only through the one regular listing with its name and number, itself proven. */
+function proveMirrors(cards, matched, doubt, pins) {
+  const base = cards.filter((c) => !REVERSE.test(c.label));
+  for (const c of cards) {
+    if (!REVERSE.test(c.label) || pins.has(c.productId) || !matched.has(c.productId)) continue;
+    const same = base.filter((b) => squash(b.name) === squash(c.name) && b.number === c.number);
+    const proven = same.length === 1 && !doubt.has(same[0].productId) && matched.get(same[0].productId)?.[0] === matched.get(c.productId)[0];
+    if (!proven) doubt.add(c.productId);
+  }
+}
+
+/**
+ * The TCGdex cards whose price comes from an unproven pair: their own product is one, or (Traditional Chinese with no
+ * price of its own) the Japanese listing whose price they borrow by set and number is. asia: tcgdex-asia's rows.
+ */
+export function unprovenTcgdex({ sets, cards, unproven }, asia, tcgdexJa, tcgdexZhTw) {
+  const doubt = new Set(unproven);
+  const products = new Set(cards.filter((r) => doubt.has(r[0])).map((r) => r[8][0]));
+  const priced = (row) => !!row && (row[1] != null || row[2] != null || row[3] != null);
+  const key = (set, number) => `${set.toLowerCase()}|${String(number).replace(/^0+(?=\d)/, '').toLowerCase()}`;
+  const twins = new Map(); // as the app reads them: a set and number two plain listings share lends no price
+  for (const r of cards) if (!r[4]) { const k = key(sets[r[1]]?.[2] || `tp${r[1]}`, r[2]); twins.set(k, twins.has(k) ? null : r); }
+  const out = new Set();
+  for (const c of [...tcgdexJa, ...tcgdexZhTw]) if (priced(asia[c.id]) && products.has(asia[c.id][0])) out.add(c.id);
+  for (const c of tcgdexZhTw) {
+    if (priced(asia[c.id])) continue;
+    const twin = twins.get(key(c.id.slice(0, -c.localId.length - 1), c.localId));
+    if (twin && doubt.has(twin[0])) out.add(c.id);
+  }
+  return [...out].sort();
+}
+
 const num = (x) => (typeof x === 'number' && x > 0 ? Math.round(x * 100) / 100 : null);
 const byNumber = (a, b) => (a === b ? 0 : a === Infinity ? 1 : b === Infinity ? -1 : a - b);
 
@@ -183,12 +246,18 @@ const byNumber = (a, b) => (a === b ? 0 : a === Infinity ? 1 : b === Infinity ? 
  * the same card (regular, secret rare, ...) are paired by price rank when both sites have as many. "Mirror" and
  * "ball pattern" versions are the reverse holo of the regular product. Returns productId → [idProduct, holo].
  */
-export function matchCards(cards, cmProducts, usd, cmValue, order = 'number') {
+export function matchCards(cards, cmProducts, usd, cmValue, order = 'number', { pins = new Map(), unproven = new Set() } = {}) {
   const out = new Map();
+  // checked by hand: that listing and that product leave the pool before anything is paired
+  const taken = new Set([...pins.values()].filter((p) => p != null));
+  for (const c of cards) if (pins.get(c.productId) != null) out.set(c.productId, [pins.get(c.productId), REVERSE.test(c.label)]);
+  cards = cards.filter((c) => !pins.has(c.productId));
+  cmProducts = cmProducts.filter((p) => !taken.has(p.idProduct));
   const base = cards.filter((c) => !REVERSE.test(c.label));
   const reverse = cards.filter((c) => REVERSE.test(c.label));
   let left = base.map((c) => ({ c, key: cardKey(c.name, c.moves) }));
   let cmLeft = cmProducts.map((p) => ({ id: p.idProduct, key: cmKey(p.name) }));
+  const shaky = new Set(); // names some of whose cards were paired by order: what is left of them is only what that left over
   const pair = (keyOf) => {
     const a = new Map(); for (const x of left) a.set(keyOf(x.key), [...(a.get(keyOf(x.key)) ?? []), x]);
     const b = new Map(); for (const x of cmLeft) b.set(keyOf(x.key), [...(b.get(keyOf(x.key)) ?? []), x]);
@@ -199,7 +268,10 @@ export function matchCards(cards, cmProducts, usd, cmValue, order = 'number') {
       const byCardNumber = (x, y) => x.c.number.localeCompare(y.c.number, undefined, { numeric: true });
       const o = [...ours].sort(order === 'number' ? byCardNumber : (x, y) => byNumber(usd(x.c.productId) ?? Infinity, usd(y.c.productId) ?? Infinity) || byCardNumber(x, y));
       const t = [...theirs].sort(order === 'number' ? (x, y) => x.id - y.id : (x, y) => byNumber(cmValue(x.id) ?? Infinity, cmValue(y.id) ?? Infinity) || x.id - y.id);
-      o.forEach((x, i) => { out.set(x.c.productId, [t[i].id, false]); done.add(x); doneCm.add(t[i]); });
+      // several of one name on each side: which is which is only the order's word
+      const doubt = o.length > 1 || (keyOf === nameKey && shaky.has(k)); // name alone: the second, leftover pass
+      o.forEach((x, i) => { out.set(x.c.productId, [t[i].id, false]); if (doubt) unproven.add(x.c.productId); done.add(x); doneCm.add(t[i]); });
+      if (o.length > 1) shaky.add(nameKey(k));
     }
     left = left.filter((x) => !done.has(x));
     cmLeft = cmLeft.filter((x) => !doneCm.has(x));
@@ -227,7 +299,7 @@ const numKey = (set, number) => `${String(set).toLowerCase()}|${String(number).r
  * tcgdexJa: TCGdex's Japanese card list ({ id, localId, name, image }); species: Pokémon names;
  * cm: { singles, nonsingles, guide } (Cardmarket Pokémon); eurPerUsd: today's rate.
  */
-export function buildJapanese({ groups, tcgdexJa, tcgdexZhTw, species, cm, eurPerUsd, order = 'number', facts = new Map() }) {
+export function buildJapanese({ groups, tcgdexJa, tcgdexZhTw, species, cm, eurPerUsd, order = 'number', facts = new Map(), pins = {} }) {
   const findEn = dexFinder(species, 1);
   const findJa = dexFinder(species, 2);
   const findZh = dexFinder(species, 3);
@@ -244,6 +316,7 @@ export function buildJapanese({ groups, tcgdexJa, tcgdexZhTw, species, cm, eurPe
   });
 
   const expansions = matchExpansions(parsed, cm.singles, cm.nonsingles);
+  const cmProduct = new Map(cm.singles.map((p) => [p.idProduct, p]));
   const cmByExp = new Map();
   for (const p of cm.singles) cmByExp.set(p.idExpansion, [...(cmByExp.get(p.idExpansion) ?? []), p]);
 
@@ -261,6 +334,8 @@ export function buildJapanese({ groups, tcgdexJa, tcgdexZhTw, species, cm, eurPe
   const claims = new Map();
   for (const g of parsed) for (const c of g.cards) if (!c.label && link.has(c.productId)) claims.set(link.get(c.productId), [...(claims.get(link.get(c.productId)) ?? []), c.productId]);
   for (const ids of claims.values()) if (ids.length > 1) for (const p of ids) { link.delete(p); unlinked.claimedTwice = (unlinked.claimedTwice ?? 0) + 1; }
+  const checked = readPins(pins, cm.singles, parsed);
+  const unproven = new Set();
   const sets = {};
   const cards = [];
   const report = { sets: parsed.length, cards: 0, inTcgdex: 0, cardmarket: 0, tcgplayerOnly: 0, noPrice: 0, setsOnCardmarket: expansions.size, unlinked };
@@ -270,7 +345,11 @@ export function buildJapanese({ groups, tcgdexJa, tcgdexZhTw, species, cm, eurPe
     sets[g.groupId] = [g.name.replace(/^[^:]*:\s*/, ''), (g.publishedOn ?? '').slice(0, 10), g.code];
     const exp = expansions.get(g.groupId);
     const usd = (id) => g.usdBy.get(id) ?? null;
-    const matched = exp ? matchCards(g.cards, cmByExp.get(exp.exp) ?? [], usd, cmValue, order) : new Map();
+    const doubt = new Set();
+    const matched = matchCards(g.cards, exp ? cmByExp.get(exp.exp) ?? [] : [], usd, cmValue, order, { pins: checked.pins, unproven: doubt });
+    proveByTcgdex(g.cards, matched, doubt, { link, facts, exp: exp?.exp, product: cmProduct });
+    proveMirrors(g.cards, matched, doubt, checked.pins);
+    for (const p of doubt) unproven.add(p);
     const second = secondNumberings(g.cards);
     const shown = (c) => (isBundle(c) ? c.full.split(/\s\/\s/).map((n) => n.split('/')[0].trim()).join('+') : second.has(c.full.split('/')[1]?.trim()) ? c.full : c.number);
     for (const c of g.cards) {
@@ -302,9 +381,12 @@ export function buildJapanese({ groups, tcgdexJa, tcgdexZhTw, species, cm, eurPe
     for (const c of list) for (const d of find(c.name)) (out[d] ??= []).push([c.id, c.name, c.image ?? '']);
     return out;
   };
+  report.unproven = cards.filter((r) => r[8] && unproven.has(r[0])).length;
+  if (checked.bad.length) report.badPins = checked.bad;
   return {
     sets,
     cards,
+    unproven: cards.filter((r) => r[8] && unproven.has(r[0])).map((r) => r[0]),
     tcgdexDex: { ja: dexLists(tcgdexJa, findJa), 'zh-tw': dexLists(tcgdexZhTw, findZh) },
     report,
   };

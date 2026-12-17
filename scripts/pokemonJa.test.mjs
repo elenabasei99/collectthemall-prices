@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { buildJapanese, cardFacts, cardKey, cmKey, dexFinder, matchCards, matchExpansions, moveNames, parseCard } from './pokemonJa.mjs';
+import { buildJapanese, cardFacts, cardKey, unprovenTcgdex, cmKey, dexFinder, matchCards, matchExpansions, moveNames, parseCard } from './pokemonJa.mjs';
 
 const species = JSON.parse(readFileSync(new URL('./species.json', import.meta.url), 'utf8')).species;
 const product = (productId, name, ext) => ({ productId, name, extendedData: Object.entries(ext).map(([n, value]) => ({ name: n, value })) });
@@ -124,4 +124,38 @@ test('a listing is linked to a TCGdex card only when nothing says it is another 
   assert.deepEqual(out.report.unlinked, { pokemon: 1, cardType: 2, bundle: 1, claimedTwice: 2 });
   // the deck's own numbering is shown with its total, a bundle with both its numbers
   assert.deepEqual([0, 1, 2, 7].map((i) => out.cards[i][2]), ['025', '025/023', '013/023', '071+072']);
+});
+
+test('same-named cards are unproven until TCGdex or a hand check says which is which', () => {
+  const groups = [{ groupId: 1, name: 'XY-P: Promos', abbreviation: 'XY-P', publishedOn: '', prices: [], products: [
+    product(1, 'Mario Pikachu', { Number: '293', CardType: 'Lightning', HP: '60' }), product(2, 'Mario Pikachu', { Number: '294', CardType: 'Lightning', HP: '60' }),
+    product(3, 'Lillie', { Number: '010', CardType: 'Trainer - Supporter' }), product(4, 'Lillie (Reverse Holofoil)', { Number: '010', CardType: 'Trainer - Supporter' }),
+  ] }];
+  const cm = { singles: [{ idProduct: 100, name: 'Mario Pikachu', idExpansion: 7 }, { idProduct: 101, name: 'Mario Pikachu', idExpansion: 7 }, { idProduct: 102, name: 'Lillie', idExpansion: 7 }], nonsingles: [{ idExpansion: 7, name: 'Promos Box' }],
+    guide: [100, 101, 102].map((idProduct) => ({ idProduct, trend: idProduct, 'trend-holo': 5 })) };
+  const run = (more = {}) => buildJapanese({ groups, species, eurPerUsd: 0.9, tcgdexJa: [{ id: 'XY-P-293', localId: '293', name: 'ピカチュウ' }], tcgdexZhTw: [], cm, ...more });
+  const products = (out) => out.cards.map((r) => r[8]?.[0]);
+  const plain = run();
+  assert.deepEqual([products(plain), plain.unproven], [[100, 101, 102, 102], [1, 2]]);
+  // TCGdex's own file names the product of 293: that one is proven, the other is still only what is left
+  const named = run({ facts: new Map([['XY-P-293', { category: 'Pokemon', product: 100 }]]) });
+  assert.deepEqual(named.unproven, [2]);
+  // a hand check pins 294 to what order gave 293: the pair swaps, and the one left is the only one left
+  const pinned = run({ pins: { 2: [100, 'picture'] } });
+  assert.deepEqual([products(pinned), pinned.unproven], [[101, 100, 102, 102], []]);
+  assert.deepEqual(run({ pins: { 2: [null, 'neither'] } }).cards[1][8], null);
+  // unknown product, or one product for two cards: left out and reported
+  const bad = run({ pins: { 1: [999, 'typo'] } });
+  assert.deepEqual([bad.report.badPins, products(bad)], [[1], [100, 101, 102, 102]]);
+  assert.deepEqual(run({ pins: { 1: [100, 'a'], 2: [100, 'b'] } }).report.badPins, [1, 2]);
+  // the TCGdex cards priced from an unproven pair
+  assert.deepEqual(unprovenTcgdex(plain, { 'XY-P-293': [100, 3, null, null] }, [{ id: 'XY-P-293', localId: '293' }], [{ id: 'XY-P-294', localId: '294' }]), ['XY-P-293', 'XY-P-294']);
+});
+
+test('what is left of a name after an order pairing is unproven too', () => {
+  const unproven = new Set();
+  const listings = [{ productId: 1, name: 'Eevee', number: '1', label: '', moves: ['Bite'] }, { productId: 2, name: 'Eevee', number: '2', label: '', moves: ['Bite'] }, { productId: 3, name: 'Eevee', number: '3', label: '', moves: [] }];
+  const products = [{ idProduct: 10, name: 'Eevee [Bite]' }, { idProduct: 11, name: 'Eevee [Bite]' }, { idProduct: 12, name: 'Eevee [Scream]' }];
+  matchCards(listings, products, () => null, () => null, 'number', { unproven });
+  assert.deepEqual([...unproven].sort(), [1, 2, 3]);
 });
