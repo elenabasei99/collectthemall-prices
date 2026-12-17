@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { buildJapanese, cardFacts, cardKey, unprovenTcgdex, cmKey, dexFinder, matchCards, matchExpansions, moveNames, parseCard } from './pokemonJa.mjs';
+import { fitPicks, parsePicks, pinEffects } from './pins.mjs';
 
 const species = JSON.parse(readFileSync(new URL('./species.json', import.meta.url), 'utf8')).species;
 const product = (productId, name, ext) => ({ productId, name, extendedData: Object.entries(ext).map(([n, value]) => ({ name: n, value })) });
@@ -165,4 +166,18 @@ test('a mirror follows its pinned regular card', () => {
   for (const l of listings) l.moves = [];
   const out = matchCards(listings, [{ idProduct: 10, name: 'Penny' }, { idProduct: 11, name: 'Penny' }], (id) => id, () => null, 'number', { pins: new Map([[1, 11]]) });
   assert.deepEqual([out.get(1)[0], out.get(2)[0], out.get(3)[0]], [11, 11, 10]);
+});
+
+test('hand picks: only a product of the listing group is taken, and every price they move is listed', () => {
+  const picks = parsePicks('1 = 10\n2 = null\nnoise\n3 = 99\n4 = 10\n');
+  assert.deepEqual(Object.keys(picks), ['1', '2', '3', '4']);
+  const group = { set: 'S', name: 'Eevee', products: [{ idProduct: 10 }, { idProduct: 11 }] };
+  const { pins, rejected } = fitPicks(picks, new Map([[1, group], [2, group], [3, group]]));
+  assert.deepEqual([pins, rejected.length], [{ 1: [10, 'checked by hand'], 2: [null, 'checked by hand'] }, 2]);
+  const row = (id, product, value) => [id, 0, '1', 'Eevee', '', '', 0, '', product ? [product, value, value] : null, null];
+  const effects = pinEffects(
+    { ja: { cards: [row(1, 11, 5), row(2, 10, 7), row(3, 12, 1)] }, asia: { a: [10, 7, 7], b: [12, 1, 1] } },
+    { ja: { cards: [row(1, 10, 7), row(2, null), row(3, 12, 1)] }, asia: { a: [11, 5, 5], b: [12, 1, 1] } },
+  );
+  assert.deepEqual([effects.listings.map((x) => [x.id, x.now]), effects.cards.map((x) => x.id)], [[[1, [10, 7]], [2, [null, null]]], ['a']]);
 });
