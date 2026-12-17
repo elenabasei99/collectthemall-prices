@@ -103,7 +103,8 @@ export function priceCards(cards, guide) {
   for (const c of cards) {
     const p = c.product != null ? g.get(c.product) : null;
     const v = c.versions.map((x) => CODE[x]).join('');
-    if (c.product == null && !v) continue;
+    // a refused product still gets its row: without one the app would ask TCGdex, which still names it
+    if (c.product == null && !v && !c.refused) continue;
     out[c.id] = [c.product, num(p?.trend), num(p?.avg30), num(p?.avg), num(p?.['trend-holo']), num(p?.['avg30-holo']), v, num(p?.avg7), num(p?.avg1), num(p?.['avg7-holo'])];
   }
   return out;

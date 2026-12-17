@@ -232,7 +232,9 @@ export function matchProducts(cards, products, { usd = new Map(), eur = new Map(
  * cards: [{ id, set, product, dexIds }], jaRows: ja.json rows, species: [[dex, en, …]].
  */
 export function checkJapanese(cards, jaRows, products, species) {
-  const byId = new Map(products.map((p) => [p.idProduct, { exp: p.idExpansion, key: productKey(p.name) }]));
+  const byId = new Map(products.map((p) => [p.idProduct, { exp: p.idExpansion, key: productKey(p.name), meta: p.idMetacard }]));
+  const prints = new Map(); // "expansion|card" → its products (Cardmarket's idMetacard is the card, whatever the language)
+  for (const p of products) if (p.idMetacard) { const k = `${p.idExpansion}|${p.idMetacard}`; prints.set(k, [...(prints.get(k) ?? []), p.idProduct]); }
   const theirs = new Map();
   for (const r of jaRows) if (r[7] && r[8]?.[0] && (!theirs.has(r[7]) || !r[4])) theirs.set(r[7], r[8][0]); // regular version first
   const enName = new Map(species.map((s) => [s[0], norm(s[1])]));
@@ -246,7 +248,12 @@ export function checkJapanese(cards, jaRows, products, species) {
   for (const c of cards) {
     const t = c.product ?? null, j = theirs.get(c.id) ?? null;
     let now = t;
-    if (j && !t) now = j;
+    // No listing settles the card, and TCGdex names a print from outside the set's expansion (30th Celebration: the
+    // Simplified Chinese one) while the set's own has that card: never the other language's price. One print there is
+    // the answer; several are not, and the card has no price.
+    const own = !j && byId.has(t) && byId.get(t).exp !== mainOf(c.set) ? prints.get(`${mainOf(c.set)}|${byId.get(t).meta}`) : undefined;
+    if (own) now = own.length === 1 ? own[0] : null;
+    else if (j && !t) now = j;
     else if (j && t !== j && byId.has(t) && byId.has(j)) {
       const pt = byId.get(t), pj = byId.get(j);
       const named = (p) => (c.dexIds ?? []).some((d) => enName.get(d) && p.key.name.includes(enName.get(d)));

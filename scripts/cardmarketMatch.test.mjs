@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { priceCards } from './tcgdexPrices.mjs';
 import { checkJapanese, matchProducts, nameAndMoves, productKey } from './cardmarketMatch.mjs';
 
 const P = (idProduct, name, idExpansion = 1) => ({ idProduct, name, idExpansion });
@@ -125,4 +126,20 @@ test('hand-checked products: every entry is a TCGdex id with a product number an
     assert.ok(Number.isInteger(product) && product > 0, id);
     assert.ok(why.length > 5, id);
   }
+});
+
+test('a Japanese card is never priced by another expansion’s print of it when its own set has that card', () => {
+  const p = (idProduct, idExpansion, idMetacard, name = 'X [A]') => ({ idProduct, idExpansion, idMetacard, name });
+  // 1-3 settle the set's expansion (10); 4: one print there; 5: two there; 6: none there
+  const products = [p(1, 10, 1), p(2, 10, 2), p(3, 10, 3), p(40, 11, 4), p(41, 10, 4), p(50, 11, 5), p(51, 10, 5), p(52, 10, 5), p(60, 11, 6)];
+  const card = (id, product) => ({ id, set: 'M', product, versions: [] });
+  const cards = [card('M-1', 1), card('M-2', 2), card('M-3', 3), card('M-4', 40), card('M-5', 50), card('M-6', 60)];
+  const rows = [1, 2, 3].map((n) => [n, 0, String(n), 'X', '', '', 0, `M-${n}`, [n]]);
+  const { products: out } = checkJapanese(cards, rows, products, []);
+  assert.deepEqual([out.get('M-4'), out.get('M-5'), out.get('M-6'), out.get('M-1')], [41, null, 60, 1]);
+});
+
+test('a refused product keeps a row with no price', () => {
+  const card = (id, refused) => ({ id, product: null, versions: [], refused });
+  assert.deepEqual(Object.entries(priceCards([card('a', true), card('b', false)], [])), [['a', [null, null, null, null, null, null, '', null, null, null]]]);
 });

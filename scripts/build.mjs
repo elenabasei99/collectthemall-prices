@@ -563,7 +563,8 @@ async function main() {
           : withVersions(c.versions, tpVersions.size ? tcgplayerVersions(tpVersions.get(c.id)) : versionsOfCode(yesterday?.[c.id]?.[6]));
         const before = yesterday?.[c.id]?.[0];
         if (before != null && !fixes[c.id]) { keptProducts++; return { ...c, versions, product: before }; }
-        return { ...c, versions, product: fixes[c.id]?.[0] ?? products.get(c.id) };
+        const product = fixes[c.id]?.[0] ?? products.get(c.id);
+        return { ...c, versions, product, refused: product == null && c.product != null };
       });
       const fixed = { productsAdded: report.added.length, productsChanged: report.changed.length, productsRemoved: report.removed?.length ?? 0, ...(keptProducts ? { keptProducts } : {}) };
       console.log(`TCGdex ${name}: Cardmarket products ${JSON.stringify(fixed)}`);
