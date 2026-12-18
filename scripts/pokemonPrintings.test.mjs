@@ -163,6 +163,22 @@ test('a shared product conflicts only for the prints that differ from the one th
   assert.deepEqual(entry.p.find((p) => p.x === '.1st-edition').f.normal.flt, ['firstEd']);
 });
 
+test('the plain print stands on a shared product whatever order TCGdex lists the variants in (Fossil Horsea: the 1999-2000 copyright print first)', () => {
+  PRODUCTS[273910] = 'Horsea'; GUIDE[273910] = [0.05, 0];
+  const horsea = card('base3-49', 'Horsea', [v('normal', 273910, { subtype: '1999-2000-copyright' }), v('normal', 273910), v('normal', 273910, { stamps: ['1st-edition'] })]);
+  const { entry, flags } = buildCard('en', horsea, row(273910), undefined, lookups);
+  const q = Object.fromEntries(entry.p.map((p) => [p.x, p.f.normal.q]));
+  assert.deepEqual(q, { '1999-2000-copyright': 'conflict', '': 'confirmed', '.1st-edition': 'confirmed' });
+  assert.deepEqual(entry.p.find((p) => p.x === '.1st-edition').f.normal.flt, ['firstEd']);
+  assert.ok(flags.includes('shared-product'));
+  // the historical mapping stays: the legacy row still stands for the print TCGdex listed first
+  assert.equal(entry.lg, '1999-2000-copyright');
+  // printed first or not, a variant listed before the plain print never outranks it; the print ids themselves do not change
+  const plainFirst = buildCard('en', card('base3-49', 'Horsea', [...horsea.variants].reverse()), row(273910), undefined, lookups).entry;
+  assert.deepEqual(plainFirst.p.map((p) => p.x).sort(), entry.p.map((p) => p.x).sort());
+  assert.deepEqual(Object.fromEntries(plainFirst.p.map((p) => [p.x, p.f.normal.q])), q);
+});
+
 test('a card with an untyped variant is never "single", and a single card has no link for a finish the published row does not list', () => {
   const untyped = buildCard('en', card('sv1-031', 'Mew', [v(null, 835903)]), row(835903), undefined, lookups);
   assert.equal(untyped.status, 'listed');

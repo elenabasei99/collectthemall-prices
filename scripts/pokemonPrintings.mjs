@@ -169,8 +169,10 @@ export function buildCard(family, card, legacy, previous, lookups, pins = {}, al
   for (const group of byProduct.values()) {
     if (group.length > 1 && new Set(group.map(coreOf)).size > 1) {
       flags.push('shared-product');
-      // the print the published row prices keeps its own standing (and what differs from it only by a filter); the others that claim the product conflict
-      const anchor = first ? group.find((c) => c.slug === slugOf(first)) : undefined;
+      // the print the published row prices keeps its own standing (and what differs from it only by a filter); the others that claim the product conflict.
+      // The plain print stands first when it shares the product: the order TCGdex lists variants in must not make a copyright-year or other
+      // variant the confirmed one (Fossil Horsea lists its 1999-2000 print first, on the one product every print shares)
+      const anchor = group.find((c) => c.slug === '' && !c.stamps.length) ?? (first ? group.find((c) => c.slug === slugOf(first)) : undefined);
       for (const c of group) if (!anchor || coreOf(c) !== coreOf(anchor)) c.conflict = true;
     }
     else if (group.some((c, i) => group.some((o, j) => j > i && o.slug === c.slug && o.finish !== c.finish && c.finish !== 'reverse' && o.finish !== 'reverse'))) flags.push('finishes-share-product');
