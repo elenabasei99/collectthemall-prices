@@ -308,12 +308,13 @@ export function buildJapanese({ groups, tcgdexJa, tcgdexZhTw, species, cm, eurPe
   const cmValue = (id) => { const g = guide.get(id); return num(g?.trend) ?? num(g?.avg30) ?? num(g?.low); };
 
   const parsed = groups.map((g) => {
-    const usdBy = new Map();
+    const usdBy = new Map(), typeBy = new Map();
     for (const pr of g.prices ?? []) {
-      const v = num(pr.marketPrice) ?? num(pr.midPrice) ?? num(pr.lowPrice);
-      if (v != null && (!usdBy.has(pr.productId) || pr.subTypeName === 'Normal')) usdBy.set(pr.productId, v);
+      // which TCGplayer figure it is: m = market (what sold), d = mid (listings' middle), l = low (the cheapest asking price)
+      const [v, type] = num(pr.marketPrice) != null ? [num(pr.marketPrice), 'm'] : num(pr.midPrice) != null ? [num(pr.midPrice), 'd'] : [num(pr.lowPrice), 'l'];
+      if (v != null && (!usdBy.has(pr.productId) || pr.subTypeName === 'Normal')) { usdBy.set(pr.productId, v); typeBy.set(pr.productId, type); }
     }
-    return { ...g, code: setCode(g), cards: (g.products ?? []).map(parseCard).filter(Boolean), usdBy };
+    return { ...g, code: setCode(g), cards: (g.products ?? []).map(parseCard).filter(Boolean), usdBy, typeBy };
   });
 
   const expansions = matchExpansions(parsed, cm.singles, cm.nonsingles);
@@ -339,7 +340,7 @@ export function buildJapanese({ groups, tcgdexJa, tcgdexZhTw, species, cm, eurPe
   const unproven = new Set();
   const sets = {};
   const cards = [];
-  const report = { sets: parsed.length, cards: 0, inTcgdex: 0, cardmarket: 0, tcgplayerOnly: 0, noPrice: 0, setsOnCardmarket: expansions.size, unlinked };
+  const report = { sets: parsed.length, cards: 0, inTcgdex: 0, cardmarket: 0, tcgplayerOnly: 0, tcgplayerTypes: { m: 0, d: 0, l: 0 }, noPrice: 0, setsOnCardmarket: expansions.size, unlinked };
   for (const g of parsed) {
     if (!g.cards.length) continue;
     // Keyed by TCGplayer's set id: several sets share a code (or have none). [name, release day, code]
@@ -370,9 +371,10 @@ export function buildJapanese({ groups, tcgdexJa, tcgdexZhTw, species, cm, eurPe
       const u = usd(c.productId);
       const eur = u != null && eurPerUsd ? Math.round(u * eurPerUsd * 100) / 100 : null;
       if (cmRow) report.cardmarket++; else if (eur != null) report.tcgplayerOnly++; else report.noPrice++;
-      // [productId, set (TCGplayer set id), number, name, version, rarity, dex, tcgdexId, cardmarket, eur]
+      if (eur != null && !cmRow) report.tcgplayerTypes[g.typeBy.get(c.productId)]++;
+      // [productId, set (TCGplayer set id), number, name, version, rarity, dex, tcgdexId, cardmarket, eur, eurType (m market, d mid, l low asking; only with eur)]
       // a label after the number ("Landorus - 398/742 (Mirror Holo)") left the number in the name: off here, after matching
-      cards.push([c.productId, g.groupId, shown(c), c.name.replace(/\s+-\s+[A-Za-z0-9-]*\d+\/[A-Za-z0-9-]+$/, ''), c.label, c.rarity, dex.length > 1 ? dex : dex[0] ?? 0, tcgdexId, cmRow, eur]);
+      cards.push([c.productId, g.groupId, shown(c), c.name.replace(/\s+-\s+[A-Za-z0-9-]*\d+\/[A-Za-z0-9-]+$/, ''), c.label, c.rarity, dex.length > 1 ? dex : dex[0] ?? 0, tcgdexId, cmRow, eur, ...(eur != null ? [g.typeBy.get(c.productId) ?? null] : [])]);
     }
   }
 
@@ -433,11 +435,13 @@ export async function downloadJapanese() {
     getJson('https://api.tcgdex.net/v2/zh-tw/cards'),
     fetch('https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml', { headers: UA, signal: AbortSignal.timeout(60_000) }).then((r) => r.text()),
   ]);
+  const ecbDate = /<Cube\s+time=['"](\d{4}-\d{2}-\d{2})['"]/.exec(ecb)?.[1] ?? null; // the day of the rate
+  const tcgcsvAt = await fetch('https://tcgcsv.com/last-updated.txt', { headers: UA, signal: AbortSignal.timeout(30_000) }).then((r) => (r.ok ? r.text() : null)).then((t) => t?.trim() || null).catch(() => null);
   const usd = /currency=['"]USD['"]\s+rate=['"]([\d.]+)['"]/.exec(ecb);
   if (!usd) throw new Error('ECB: no USD rate');
   // a sane rate only: a wrong one would skew every price converted from dollars
   if (!(Number(usd[1]) > 0.5 && Number(usd[1]) < 2)) throw new Error(`ECB: unlikely USD rate ${usd[1]}`);
-  return checkDownload({ groups, tcgdexJa, tcgdexZhTw, eurPerUsd: 1 / Number(usd[1]) });
+  return { ...checkDownload({ groups, tcgdexJa, tcgdexZhTw, eurPerUsd: 1 / Number(usd[1]) }), ecbDate, tcgcsvAt };
 }
 
 /**

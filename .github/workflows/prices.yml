@@ -7,7 +7,12 @@ on:
     # (A second run with nothing new rebuilds the same prices.)
     - cron: '17 2 * * *'
     - cron: '43 7 * * *'
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      rollback:
+        description: 'Put a kept day back as the published prices (1 = the last build of the previous day, 2, 3), instead of building. Empty: a normal run. The next scheduled run builds from it again.'
+        default: ''
+        required: false
 
 permissions:
   contents: write
@@ -25,19 +30,26 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
+      - name: Roll back to a kept day
+        if: inputs.rollback != ''
+        run: node scripts/snapshots.mjs rollback '${{ inputs.rollback }}'
       - name: Test
-        run: node --test scripts/build.test.mjs scripts/pokemonJa.test.mjs scripts/pokemonImages.test.mjs scripts/releaseDates.test.mjs scripts/tcgdexPrices.test.mjs scripts/cardmarketExtras.test.mjs scripts/cardmarketMatch.test.mjs scripts/onepieceImages.test.mjs scripts/printings.test.mjs scripts/expansionClass.test.mjs scripts/corrections.test.mjs scripts/pokemonPrintings.test.mjs scripts/pokemonEvidence.test.mjs
+        if: inputs.rollback == ''
+        run: node --test scripts/snapshots.test.mjs scripts/build.test.mjs scripts/pokemonJa.test.mjs scripts/pokemonImages.test.mjs scripts/releaseDates.test.mjs scripts/tcgdexPrices.test.mjs scripts/cardmarketExtras.test.mjs scripts/cardmarketMatch.test.mjs scripts/onepieceImages.test.mjs scripts/printings.test.mjs scripts/expansionClass.test.mjs scripts/corrections.test.mjs scripts/pokemonPrintings.test.mjs scripts/pokemonEvidence.test.mjs
       # The price files live on the "data" branch, one commit replaced at every run (only the latest prices are kept:
       # committing ~6 MB of them on main 2-4 times a day made the repository grow ~40 MB in 9 days). The build reads
       # yesterday's files (kept when a source fails), so they come back first.
       - name: Yesterday's prices
+        if: inputs.rollback == ''
         # a branch that exists but can't be fetched stops the run: building without it would publish only what was read today
         run: |
           found=0; git ls-remote --exit-code --heads origin data >/dev/null || found=$?
           if [ "$found" = 2 ]; then echo "No data branch yet: every part is built afresh"; else git fetch -q --depth=1 origin data && git checkout FETCH_HEAD -- data; fi
       - name: Build price files
+        if: inputs.rollback == ''
         run: node scripts/build.mjs
       - name: Publish
+        if: inputs.rollback == ''
         run: |
           git config user.name "collectthemall-prices bot"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -45,4 +57,6 @@ jobs:
           export GIT_INDEX_FILE="$RUNNER_TEMP/prices-index"
           git add data
           commit=$(git commit-tree "$(git write-tree)" -m "Prices of $(date -u +%F)")
+          # the day being replaced is kept first (bounded to three days: scripts/snapshots.mjs), a failure here stops before data changes
+          node scripts/snapshots.mjs rotate
           git push -f origin "$commit:refs/heads/data"

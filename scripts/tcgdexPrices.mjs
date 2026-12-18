@@ -110,6 +110,11 @@ export function priceCards(cards, guide) {
   return out;
 }
 
+/** The day TCGdex's newest commit in a clone was made (when its data is from), or null. */
+export function commitDate(dir) {
+  try { return execFileSync('git', ['-C', dir, 'log', '-1', '--format=%cI'], { encoding: 'utf8' }).trim() || null; } catch { return null; }
+}
+
 /** TCGdex's card database, just the card folders (a partial clone, about a minute). */
 export function cloneTcgdex(dir) {
   if (!existsSync(join(dir, '.git'))) {

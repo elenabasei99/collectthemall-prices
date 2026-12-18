@@ -83,7 +83,7 @@ test('catalogue rows: TCGdex twin, Pokédex number, Cardmarket price, else TCGpl
       product(10, 'Rowlet - 001/190', { Number: '001/190', CardType: 'Grass', HP: '50', 'Attack 1': '[C] Wind Shard<br>…' }),
       product(11, 'Dartrix - 002/190', { Number: '002/190', CardType: 'Grass', HP: '80', 'Attack 1': '[G] Razor Leaf (40)' }),
     ],
-    prices: [{ productId: 10, marketPrice: 1.0, subTypeName: 'Normal' }, { productId: 11, marketPrice: 2.0, subTypeName: 'Normal' }],
+    prices: [{ productId: 10, marketPrice: 1.0, subTypeName: 'Normal' }, { productId: 11, marketPrice: null, midPrice: null, lowPrice: 2.0, subTypeName: 'Normal' }],
   }];
   const out = buildJapanese({
     groups, species, eurPerUsd: 0.9,
@@ -97,8 +97,8 @@ test('catalogue rows: TCGdex twin, Pokédex number, Cardmarket price, else TCGpl
     },
   });
   assert.deepEqual(out.sets, { 1: ['Shiny Star V', '2020-11-20', 'S4a'] });
-  assert.deepEqual(out.cards[0], [10, 1, '001', 'Rowlet', '', '', 722, 'S4a-001', [5, 0.3, 0.25, 0.1, null, null], 0.9]);
-  assert.deepEqual(out.cards[1], [11, 1, '002', 'Dartrix', '', '', 723, '', null, 1.8]);
+  assert.deepEqual(out.cards[0], [10, 1, '001', 'Rowlet', '', '', 722, 'S4a-001', [5, 0.3, 0.25, 0.1, null, null], 0.9, 'm']);
+  assert.deepEqual(out.cards[1], [11, 1, '002', 'Dartrix', '', '', 723, '', null, 1.8, 'l']); // only an asking price (the cheapest listing) exists: marked so
   assert.deepEqual(out.tcgdexDex.ja[722], [['S4a-001', 'モクロー', 'https://assets.tcgdex.net/ja/S/S4a/001']]);
   assert.deepEqual(out.tcgdexDex['zh-tw'][722], [['S4a-001', '木木梟', '']]);
 });

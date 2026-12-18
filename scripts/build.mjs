@@ -9,7 +9,7 @@ import { buildReleaseDates, downloadReleaseSources } from './releaseDates.mjs';
 import { downloadOnePieceGroups, matchOnePieceImages } from './onepieceImages.mjs';
 import { buildEvidence } from './pokemonEvidence.mjs';
 import { buildPokemonPrintings, buildProductPrices, checkComplete, compactFile, parseVariants, readablePrevious as readablePokemonPrintings, unpackIds } from './pokemonPrintings.mjs';
-import { cloneTcgdex, priceCards, readDataFolder, tcgplayerVersions, versionsOfCode, withVersions } from './tcgdexPrices.mjs';
+import { cloneTcgdex, commitDate, priceCards, readDataFolder, tcgplayerVersions, versionsOfCode, withVersions } from './tcgdexPrices.mjs';
 import { checkJapanese, matchProducts } from './cardmarketMatch.mjs';
 import { expansionLabels, onePieceExtras, pokemonExtras } from './cardmarketExtras.mjs';
 import { buildPrintings, catalogue, productCodes, productLookups, readableHistory, readablePrevious } from './printings.mjs';
@@ -364,6 +364,10 @@ async function main() {
   const updated = opGuide.createdAt ?? pkGuide.createdAt ?? new Date().toISOString();
   // when this build ran: onepiece.json and the corrections ledger carry it, so an app applies a correction only to prices built at or after it (the Cardmarket file's date is the same for a rerun)
   const BUILT = new Date().toISOString();
+  // one id for everything this run writes (files carry it so a mix of two builds can be told); the run's number only on GitHub
+  const BUILD_ID = `${BUILT.replace(/[-:.TZ]/g, '')}-${process.env.GITHUB_RUN_ID ?? 'local'}`;
+  // when each source's own data is from, published in meta.json: a source that failed is absent or older than the build
+  const sources = {};
   // What each part of today's build did, published in meta.json (anyone can read it) and, on GitHub, as warnings on
   // the run's page: a part that can't be rebuilt keeps yesterday's files without failing the whole run.
   const parts = {};
@@ -433,7 +437,7 @@ async function main() {
     await writeFile(join(OUT, 'onepiece-corrections.json'), JSON.stringify(nextCorrections(previousCorrections, entries.map((e) => ({ ...e, built: BUILT })), updated.slice(0, 10), updated)));
     done('One Piece corrections', { today: entries.length });
   } catch (err) { keptPart('One Piece corrections', err); }
-  await writeFile(join(OUT, 'onepiece.json'), JSON.stringify({ updated, built: BUILT, columns: ['idProduct', 'trend', 'avg30', 'low', 'avg7', 'avg1'], cards: onepiece, reprintSets, byId, extras, extraSets: labelsFor(expansionLabels(opSealed.products), Object.values(extras).flat().map((r) => r[2])) }));
+  await writeFile(join(OUT, 'onepiece.json'), JSON.stringify({ updated, built: BUILT, buildId: BUILD_ID, columns: ['idProduct', 'trend', 'avg30', 'low', 'avg7', 'avg1'], cards: onepiece, reprintSets, byId, extras, extraSets: labelsFor(expansionLabels(opSealed.products), Object.values(extras).flat().map((r) => r[2])) }));
   await writeFile(join(OUT, 'sealed.json'), JSON.stringify({ updated, columns: ['idProduct', 'game', 'name', 'category', 'trend', 'avg30', 'low', 'avg7', 'avg1'], products: sealed }));
 
   // One Piece printings (additive: a file of its own, the legacy files above are written as before). Links between a
@@ -460,7 +464,7 @@ async function main() {
       pins: (await read('printingPins.json')).pins, aliases: (await read('printingAliases.json')).aliases, priority: (await read('printingPriority.json')).pids,
       deps: { priceRow, steadyValue, marketOf: (id) => ({ english: 'en', 'non-english': 'ja', japanese: 'ja', asia: 'as' })[index.classOf(expOfProduct.get(id))] ?? null }, today: new Date().toISOString().slice(0, 10), updated,
     });
-    const text = JSON.stringify(file);
+    const text = JSON.stringify({ ...file, build: BUILT, buildId: BUILD_ID });
     await writeFile(join(OUT, 'onepiece-printings-history.json'), JSON.stringify(history)); // first: a ledger that is ahead of the file is harmless
     await writeFile(join(OUT, 'onepiece-printings.json'), text);
     // how each Cardmarket expansion was classified and why (see expansionClass.mjs), for a person to read
@@ -485,6 +489,7 @@ async function main() {
     const species = JSON.parse(await readFile(new URL('./species.json', import.meta.url), 'utf8')).species;
     const downloaded = await downloadJapanese();
     jaGroups = downloaded.groups;
+    sources.tcgplayer = downloaded.tcgcsvAt; sources.ecb = downloaded.ecbDate;
     // TCGdex's card types keep a listing from being linked to another card: without them, yesterday's files stay
     const facts = new Map((await readDataFolder(tcgdexDirs().asia, cardFacts)).map((c) => [c.id, c]));
     if (facts.size < 8000) throw new Error(`only ${facts.size} TCGdex Asian card files`);
@@ -500,13 +505,14 @@ async function main() {
     await mkdir(join(OUT, 'pokemon'), { recursive: true });
     await writeFile(join(OUT, 'pokemon', 'ja.json'), JSON.stringify({
       updated, eurPerUsd: Math.round(downloaded.eurPerUsd * 10000) / 10000,
-      columns: ['productId', 'setId', 'number', 'name', 'version', 'rarity', 'dex', 'tcgdexId', 'cardmarket [idProduct, trend, avg30, low, avg7, avg1]', 'eurFromUsd'],
+      columns: ['productId', 'setId', 'number', 'name', 'version', 'rarity', 'dex', 'tcgdexId', 'cardmarket [idProduct, trend, avg30, low, avg7, avg1]', 'eurFromUsd', 'eurType: m market, d mid, l low (an asking price); only with eurFromUsd'],
+      eurDate: downloaded.ecbDate, buildId: BUILD_ID,
       sets: ja.sets, cards: ja.cards,
     }));
     await writeFile(join(OUT, 'pokemon', 'tcgdex-dex.json'), JSON.stringify({ updated, columns: ['id', 'name', 'image'], ...ja.tcgdexDex }));
     jaBuilt = { ...ja, tcgdexJa: downloaded.tcgdexJa, tcgdexZhTw: downloaded.tcgdexZhTw };
     console.log(`Japanese Pokémon: ${JSON.stringify(ja.report)}`);
-    done('Japanese Pokémon catalogue', { unlinked: ja.report.unlinked, unproven: ja.unproven.length, ...(ja.report.badPins ? { badPins: ja.report.badPins } : {}), cards: ja.report.cards, cardmarket: ja.report.cardmarket, tcgplayerOnly: ja.report.tcgplayerOnly, ...(ja.report.keptFromYesterday ? { keptFromYesterday: ja.report.keptFromYesterday } : {}) });
+    done('Japanese Pokémon catalogue', { unlinked: ja.report.unlinked, unproven: ja.unproven.length, ...(ja.report.badPins ? { badPins: ja.report.badPins } : {}), cards: ja.report.cards, cardmarket: ja.report.cardmarket, tcgplayerOnly: ja.report.tcgplayerOnly, tcgplayerTypes: ja.report.tcgplayerTypes, ...(ja.report.keptFromYesterday ? { keptFromYesterday: ja.report.keptFromYesterday } : {}) });
   } catch (err) {
     keptPart('Japanese Pokémon catalogue', err);
   }
@@ -721,8 +727,14 @@ async function main() {
     if (Number.isFinite(at) && Date.now() - at > 50 * 3600_000) keptPart(`Cardmarket price guide (${game})`, `the newest is of ${guide.createdAt}`);
     else done(`Cardmarket price guide (${game})`, { of: guide.createdAt ?? null });
   }
+  sources.cardmarketOnePiece = opGuide.createdAt ?? null; sources.cardmarketPokemon = pkGuide.createdAt ?? null;
+  sources.optcg = optcgError ? null : BUILT; // read during this build
+  sources.tcgdex = tcgdexClone ? commitDate(process.env.TCGDEX_DIR ?? join(tmpdir(), 'tcgdex-cards-database')) : null;
+  // `built` is when this run started (the id's time), `published` when the files were written; a source's date older than
+  // `updated` by days, or null, is a source that did not refresh (its part is then in `parts` as kept from yesterday)
   await writeFile(join(OUT, 'meta.json'), JSON.stringify({
-    updated, built: new Date().toISOString(), onepieceCards: Object.keys(onepiece).length, reprintVersions: Object.keys(byId).length,
+    format: 2, buildId: BUILD_ID, published: new Date().toISOString(), sources,
+    updated, built: BUILT, onepieceCards: Object.keys(onepiece).length, reprintVersions: Object.keys(byId).length,
     sealedProducts: sealed.length, allPartsUpdated: Object.entries(parts).every(([name, x]) => x.ok || name === 'One Piece printings' || name === 'Pokémon printings' || name === 'Pokémon printing prices' || name === 'Pokémon evidence'), parts, // printings: nothing reads them yet, so their failure must not raise the app's "prices partly old" notice
   }, null, 2) + '\n');
   console.log(`Prices of ${updated}: ${Object.keys(onepiece).length} One Piece cards, ${sealed.length} sealed products.`);
