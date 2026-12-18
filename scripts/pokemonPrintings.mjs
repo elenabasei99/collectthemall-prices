@@ -169,12 +169,12 @@ export function buildCard(family, card, legacy, previous, lookups, pins = {}, al
   for (const group of byProduct.values()) {
     if (group.length > 1 && new Set(group.map(coreOf)).size > 1) {
       flags.push('shared-product');
-      // The print TCGdex lists first (the one the published row prices) keeps its standing, and what differs from it only by a filter; the others that claim
-      // the product conflict. That is the ORDER of TCGdex's list, not evidence about the print: Cardmarket has one product here and does not say which
-      // print it prices. A plain print is NOT put first on that account (tried in 2D-3C and withdrawn: 157 cards would have changed standing with no
-      // product-specific support). A link is confirmed beyond this only by a reviewed pin.
+      // The print TCGdex lists first (the one the published row prices) is the one that does not conflict, with what differs from it only by a filter; the others
+      // that claim the product conflict. That is the ORDER of TCGdex's list, not evidence about the print: Cardmarket has one product here and does not say
+      // which print it prices. So none of them is `confirmed` (c.shared: the link is `estimated`), unless a reviewed pin says so below, and a plain print is NOT
+      // put first on that account (tried in 2D-3C and withdrawn). A reviewed merge of one card listed twice is not a shared product.
       const anchor = first ? group.find((c) => c.slug === slugOf(first)) : undefined;
-      for (const c of group) if (!anchor || coreOf(c) !== coreOf(anchor)) c.conflict = true;
+      for (const c of group) { c.shared = !merges.some((m) => m.family === family && m.card === card.id && (m.drop === c.slug || m.keep === c.slug)); if (!anchor || coreOf(c) !== coreOf(anchor)) c.conflict = true; }
     }
     else if (group.some((c, i) => group.some((o, j) => j > i && o.slug === c.slug && o.finish !== c.finish && c.finish !== 'reverse' && o.finish !== 'reverse'))) flags.push('finishes-share-product');
   }
@@ -193,7 +193,8 @@ export function buildCard(family, card, legacy, previous, lookups, pins = {}, al
       const pk = prod ? productKey(prod.name).name : '', mine = norm(card.name);
       const nameOk = !prod || pk === mine || pk.includes(mine) || mine.includes(pk);
       if (!prod) flags.push('product-not-in-catalogue'); else if (!nameOk) flags.push('product-name-differs');
-      link.q = c.conflict ? 'conflict' : prod && nameOk && link.col && price[link.col] ? 'confirmed' : 'estimated';
+      // a product shared by prints Cardmarket does not tell apart supports the card, not any one print: only a reviewed pin (below) confirms it
+      link.q = c.conflict ? 'conflict' : prod && nameOk && link.col && price[link.col] && !c.shared ? 'confirmed' : 'estimated';
     }
     if (c.conflict) link.q = 'conflict';
     const pid = pidOf(family, card.id, c.slug);

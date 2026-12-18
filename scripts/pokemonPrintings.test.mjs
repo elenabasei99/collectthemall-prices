@@ -149,7 +149,7 @@ test('conflicting provider evidence is flagged, never resolved: one print and fi
   const shared = buildCard('en', card('sv1-012', 'Mew', [v('normal', 835903), v('reverse', 835903, { foil: 'pokeball' })]), undefined, undefined, lookups);
   assert.ok(shared.flags.includes('shared-product'));
   assert.equal(shared.entry.p[1].f.reverse.q, 'conflict');
-  assert.equal(shared.entry.p[0].f.normal.q, 'confirmed'); // the print the published row prices keeps its standing
+  assert.equal(shared.entry.p[0].f.normal.q, 'estimated'); // the print the published row prices does not conflict, but the shared product confirms none
   const share = buildCard('en', card('sv1-013', 'Mew', [v('normal', 835903), v('holo', 835903)]), undefined, undefined, lookups);
   assert.equal(share.status, 'single'); // normal and holo of one print on one product: noted, not a conflict
   assert.ok(share.flags.includes('finishes-share-product'));
@@ -159,26 +159,27 @@ test('a shared product conflicts only for the prints that differ from the one th
   const c = card('sv1-030', 'Mew', [v('normal', 835903), v('reverse', 835903, { stamps: ['set-logo'] }), v('normal', 835903, { stamps: ['1st-edition'] }), v('normal', 835903, { subtype: 'x' })]);
   const { entry } = buildCard('en', c, row(835903), undefined, lookups);
   const q = Object.fromEntries(entry.p.map((p) => [p.x, Object.values(p.f).map((l) => l.q).join()]));
-  assert.deepEqual(q, { '': 'confirmed', '.set-logo': 'conflict', '.1st-edition': 'confirmed', x: 'conflict' });
+  assert.deepEqual(q, { '': 'estimated', '.set-logo': 'conflict', '.1st-edition': 'estimated', x: 'conflict' });
   assert.deepEqual(entry.p.find((p) => p.x === '.1st-edition').f.normal.flt, ['firstEd']);
 });
 
-test('plainness is no evidence: on a shared product the print TCGdex lists first keeps the standing, in either order, and only a reviewed pin confirms another (Fossil Horsea, Legendary Collection Psyduck)', () => {
+test('plainness and list order are no evidence: on a shared product no print is confirmed (the one TCGdex lists first is estimated, the others conflict), and only a reviewed pin confirms (Fossil Horsea, Legendary Collection Psyduck)', () => {
   PRODUCTS[273910] = 'Horsea'; GUIDE[273910] = [0.05, 0]; PRODUCTS[274853] = 'Psyduck'; GUIDE[274853] = [11.02, 655.6];
   const horsea = card('base3-49', 'Horsea', [v('normal', 273910, { subtype: '1999-2000-copyright' }), v('normal', 273910), v('normal', 273910, { stamps: ['1st-edition'] })]);
   const qOf = (e) => Object.fromEntries(e.p.map((p) => [p.x, Object.values(p.f)[0].q]));
   const first = buildCard('en', horsea, row(273910), undefined, lookups);
-  assert.deepEqual(qOf(first.entry), { '1999-2000-copyright': 'confirmed', '': 'conflict', '.1st-edition': 'conflict' }); // TCGdex's order, as published before
+  assert.deepEqual(qOf(first.entry), { '1999-2000-copyright': 'estimated', '': 'conflict', '.1st-edition': 'conflict' }); // TCGdex's order decides who conflicts, and confirms nothing
   assert.ok(first.flags.includes('shared-product'));
   assert.equal(first.entry.lg, '1999-2000-copyright'); // advisory: the print TCGdex lists first
   const plainFirst = buildCard('en', card('base3-49', 'Horsea', [...horsea.variants].reverse()), row(273910), undefined, lookups).entry;
-  assert.deepEqual(qOf(plainFirst), { '1999-2000-copyright': 'conflict', '': 'confirmed', '.1st-edition': 'confirmed' }); // the other order, the other anchor: so it is the order, not the print
+  assert.deepEqual(qOf(plainFirst), { '1999-2000-copyright': 'conflict', '': 'estimated', '.1st-edition': 'estimated' }); // the other order, the other anchor: so it is the order, not the print
   const pinned = buildCard('en', horsea, row(273910), undefined, lookups, { 'pk1:en:base3-49': { normal: { cm: 273910 } } }).entry;
   assert.equal(pinned.p.find((p) => p.x === '').f.normal.q, 'confirmed');
   assert.equal(pinned.p.find((p) => p.x === '').f.normal.pin, 1);
   const psyduck = card('lc-88', 'Psyduck', [v('reverse', 274853, { foil: 'firework' }), v('normal', 274853)]);
   const { entry } = buildCard('en', psyduck, row(274853), undefined, lookups);
   assert.equal(entry.p.find((p) => p.x === '').f.normal.q, 'conflict');
+  assert.equal(entry.p.find((p) => p.x === '..firework').f.reverse.q, 'estimated');
   assert.equal(entry.lg, '..firework');
 });
 
