@@ -236,7 +236,7 @@ export function buildPrintings({ catalog, lookups, products, guide, previous = n
   const rowOf = (id) => deps.priceRow(guide.get(id));
   // aliases ever written stay valid, today's reviewed file winning when it says something else
   const aliases = { ...(history?.aliases ?? {}), ...reviewedAliases };
-  const report = { new: [], frozenKept: 0, expired: [], lost: [], gone: [], dropped: [], conflicts: [], orphanPins: [], orphanAliases: [], renameCandidates: [], inherited: [], unmatched: [], merged: catalog.problems.merged, collisions: catalog.problems.collisions, restored: [], contradictions: [], wrongMarket: [] };
+  const report = { new: [], frozenKept: 0, expired: [], lost: [], gone: [], dropped: [], conflicts: [], pinChecks: { structural: [], warnings: [] }, orphanPins: [], orphanAliases: [], renameCandidates: [], inherited: [], unmatched: [], merged: catalog.problems.merged, collisions: catalog.problems.collisions, restored: [], contradictions: [], wrongMarket: [] };
 
   // aliases (old → new): chains followed, cycles and dead targets reported
   const aliasTo = new Map();
@@ -272,13 +272,15 @@ export function buildPrintings({ catalog, lookups, products, guide, previous = n
       const id = pins[pid][l];
       if (id == null) continue;
       if (!Number.isInteger(id) || !products.has(id)) { report.orphanPins.push(`${pid} ${l} ${id}`); continue; }
+      // a product of another card code can never be this printing: refused (a structural contradiction, not a price opinion)
+      if (products.get(id) !== catalog.printings.get(target).code) { report.pinChecks.structural.push({ kind: 'code', pid: target, lang: l, product: id, refused: true, found: products.get(id), expected: catalog.printings.get(target).code }); continue; }
       (wanted[l].get(id) ?? wanted[l].set(id, []).get(id)).push(target);
       pinOf.set(`${target}|${l}`, pins[pid]);
       if (pins[pid].langVerified?.includes(l)) langOk.add(`${target}|${l}`);
     }
   }
   for (const l of LANGS) for (const [id, pids] of wanted[l]) {
-    if (new Set(pids).size > 1) { report.conflicts.push(`${l} product ${id} pinned to ${[...new Set(pids)].join(' and ')}`); continue; }
+    if (new Set(pids).size > 1) { report.conflicts.push(`${l} product ${id} pinned to ${[...new Set(pids)].join(' and ')}`); report.pinChecks.structural.push({ kind: 'duplicate-claim', lang: l, product: id, pids: [...new Set(pids)], refused: true }); continue; }
     const rec = out.get(pids[0]);
     if (rec.collision) { report.conflicts.push(`${pids[0]} is an unreviewed duplicate listing: pin ignored`); continue; }
     const same = rec.links[l]?.p === id && rec.links[l].m === 'pin';
@@ -361,6 +363,8 @@ export function buildPrintings({ catalog, lookups, products, guide, previous = n
       const full = category === 'promo'
         ? (code.startsWith('P-') ? lookups.all(code, l) : lookups.all(code, l).filter((id) => !lookups.own(code, l).includes(id) && !(reprintClaims.get(`${code}|${l}`) ?? []).includes(id)))
         : category === 'reprint' ? lookups.reprint(list[0].setKey, code, l) : lookups.own(code, l);
+      // a pinned product outside the expansions that sell this code for this scope: reported (kept: the owner decided)
+      for (const p of list) { const m = out.get(p.pid).links[l]; if (m?.m === 'pin' && !m.lost && !full.includes(m.p)) report.pinChecks.structural.push({ kind: 'expansion', pid: p.pid, lang: l, product: m.p, refused: false, candidates: full.slice(0, 8) }); }
       const open = list.filter((p) => !p.collision && !out.get(p.pid).links[l]);
       if (!open.length) continue;
       const free = full.filter((id) => !claimed[l].has(id));
@@ -410,6 +414,7 @@ export function buildPrintings({ catalog, lookups, products, guide, previous = n
   }
   report.unmatched.sort((a, b) => (b.priority ? 1 : 0) - (a.priority ? 1 : 0) || (b.usd ?? 0) - (a.usd ?? 0) || a.pid.localeCompare(b.pid) || a.lang.localeCompare(b.lang));
   report.contradictions = contradictions(printings, eurOf);
+  report.pinChecks.warnings = report.contradictions.filter((c) => c.pinned);
   // links whose product is sold in another market than their slot (an English link to an Asia product): reported with the
   // products of the right market for that code, never changed (a pin is how a person decides)
   report.marketMismatch = [];
@@ -417,6 +422,7 @@ export function buildPrintings({ catalog, lookups, products, guide, previous = n
     const r = printings[pid];
     for (const l of LANGS) {
       const m = r[l] && !r[l].lost ? deps.marketOf(r[l].p) : null;
+      if (m && m !== l && r[l].m === 'pin') report.pinChecks.structural.push({ kind: 'market', pid, lang: l, product: r[l].p, sold: m, refused: false });
       if (m && m !== l) report.marketMismatch.push({ pid, slot: l, product: r[l].p, sold: m, q: r[l].q, m: r[l].m, candidates: lookups.all(r.img.split('_')[0], l).slice(0, 6) });
     }
   }

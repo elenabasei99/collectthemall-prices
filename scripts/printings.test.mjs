@@ -273,10 +273,11 @@ test('a pin beats frozen estimates; conflicting or dangling pins are refused; re
   const pinned = run({ ...BASE(), previous: clone(day1.file), pins: { [TROPHY]: { en: 41, note: 'checked' } }, today: '2026-12-15' });
   assert.deepEqual([P(pinned.file, TROPHY).en.p, P(pinned.file, TROPHY).en.q, P(pinned.file, TROPHY).en.m], [41, 'confirmed', 'pin']);
   // a pin takes the product from another printing's frozen estimate
-  const over = run({ ...BASE(), previous: clone(day1.file), pins: { 'op1:OP-01:OP01-001': { en: 21 } }, today: '2026-12-15' });
-  assert.equal(P(over.file, 'op1:OP-01:OP01-001').en.p, 21);
-  assert.equal(P(over.file, PARALLEL).en, undefined);
-  assert.ok(over.report.conflicts.some((c) => /product 21 is pinned to op1:OP-01:OP01-001/.test(c)));
+  const holder = Object.keys(day1.file.printings).find((k) => day1.file.printings[k].en?.p === 20);
+  const over = run({ ...BASE(), previous: clone(day1.file), pins: { [PARALLEL]: { en: 20 } }, today: '2026-12-15' });
+  assert.equal(P(over.file, PARALLEL).en.p, 20);
+  assert.equal(P(over.file, holder).en, undefined);
+  assert.ok(over.report.conflicts.some((c) => new RegExp(`product 20 is pinned to ${PARALLEL}`).test(c)));
   // the same product pinned twice: neither
   const both = run({ ...BASE(), pins: { [TROPHY]: { en: 41 }, [GIFT]: { en: 41 } } });
   assert.equal(P(both.file, TROPHY).en, undefined);
@@ -505,3 +506,20 @@ test('a pin keeps who checked it and how, on the link and in the permanent ledge
   // two structure-confirmed (sole) links are still not second-guessed
   assert.deepEqual(contradictions({ a: { ...links.a, en: { p: 1, q: 'confirmed', m: 'sole' } }, b: { ...links.b, en: { p: 2, q: 'confirmed', m: 'sole' } } }, (id) => ({ 1: 4, 2: 2 })[id]), []);
 });
+
+test('pin validation: a wrong card code is refused, a duplicate claim is refused, an expansion or market mismatch is reported and kept, price order is only a warning', () => {
+  const b = BASE();
+  // product 21 belongs to another card code than the trophy printing
+  const wrong = run({ ...b, pins: { [TROPHY]: { en: 21 } } });
+  assert.deepEqual(wrong.report.pinChecks.structural.map((x) => [x.kind, x.pid, x.refused]), [['code', TROPHY, true]]);
+  assert.equal(P(wrong.file, TROPHY).en?.m === 'pin', false);
+  // the same product pinned to two printings
+  const dup = run({ ...b, pins: { [TROPHY]: { en: 41 }, [GIFT]: { en: 41 } } });
+  assert.ok(dup.report.pinChecks.structural.some((x) => x.kind === 'duplicate-claim' && x.refused && x.product === 41));
+  // a clean pin raises nothing
+  const ok = run({ ...b, pins: { [TROPHY]: { en: 41 } } });
+  assert.deepEqual(ok.report.pinChecks.structural, []);
+  // the trophy's USD is far from the product's EUR: that is a warning about prices, in its own list
+  assert.deepEqual(ok.report.pinChecks.warnings.map((x) => [x.kind, x.pinned]), [['ratio', true]]);
+});
+
