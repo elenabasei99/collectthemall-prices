@@ -20,7 +20,8 @@ export const branchOf = (n) => `snapshot-${n}`;
  */
 export function rotationPlan({ current, snaps, before, after }) {
   if (!current || !before || before === after) return [];
-  const chain = [current, ...snaps].slice(0, KEEP); // the new snapshot-1, then the old ones shifted
+  // the new snapshot-1, then the old ones shifted; a day already kept (after a rollback `data` equals a snapshot) is not kept twice
+  const chain = [...new Set([current, ...snaps].filter(Boolean))].slice(0, KEEP);
   return chain.map((sha, i) => (sha ? { to: branchOf(i + 1), sha } : null)).filter(Boolean);
 }
 

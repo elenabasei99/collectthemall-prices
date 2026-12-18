@@ -11,6 +11,9 @@ test('a rerun of the same day rotates nothing; a new day shifts every snapshot d
   assert.deepEqual(rotationPlan({ current: null, snaps: [null, null, null], before: null, after: '2026-12-18' }), []);
   assert.deepEqual(rotationPlan({ current: 'd', snaps: ['c', 'b', 'a'], before: '2026-12-17', after: '2026-12-18' }),
     [{ to: 'snapshot-1', sha: 'd' }, { to: 'snapshot-2', sha: 'c' }, { to: 'snapshot-3', sha: 'b' }]);
+  // after a rollback `data` is a snapshot again: that day is not stored twice
+  assert.deepEqual(rotationPlan({ current: 'c', snaps: ['d', 'c', 'b'], before: '2026-12-17', after: '2026-12-18' }),
+    [{ to: 'snapshot-1', sha: 'c' }, { to: 'snapshot-2', sha: 'd' }, { to: 'snapshot-3', sha: 'b' }]);
   assert.equal(KEEP, 3);
 });
 
