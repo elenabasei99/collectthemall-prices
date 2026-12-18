@@ -395,7 +395,18 @@ export function buildPrintings({ catalog, lookups, products, guide, previous = n
   for (const pid of [...out.keys()].sort()) {
     const { links, ...rest } = out.get(pid);
     const ls = {};
-    for (const l of LANGS) if (links[l]) ls[l] = { p: links[l].p, q: links[l].q, m: links[l].m, ...(links[l].ev ? { ev: links[l].ev } : {}), ...(links[l].lv ? { lv: 1 } : {}), ...(links[l].pv ? { pv: links[l].pv } : {}), since: links[l].since, ...(links[l].lost ? { lost: links[l].lost } : {}), r: rowOf(links[l].p) };
+    // a pin that is structurally contradicted (another market, outside the expansions that sell the code) stays as the owner's record
+    // but is not a confirmation: the link is `estimated`, flagged `x`, and so never counts as verified pricing
+    for (const l of LANGS) {
+      const k = links[l];
+      if (k?.m !== 'pin' || k.lost) continue;
+      const sold = deps.marketOf?.(k.p);
+      if (sold && sold !== l) report.pinChecks.structural.push({ kind: 'market', pid, lang: l, product: k.p, sold, refused: false });
+      const mine = report.pinChecks.structural.filter((x) => x.pid === pid && x.lang === l && !x.refused);
+      const bad = mine.find((x) => x.kind === 'market') ?? mine.find((x) => x.kind === 'expansion');
+      if (bad) links[l] = { ...k, q: 'estimated', x: bad.kind };
+    }
+    for (const l of LANGS) if (links[l]) ls[l] = { p: links[l].p, q: links[l].q, m: links[l].m, ...(links[l].ev ? { ev: links[l].ev } : {}), ...(links[l].lv ? { lv: 1 } : {}), ...(links[l].x ? { x: links[l].x } : {}), ...(links[l].pv ? { pv: links[l].pv } : {}), since: links[l].since, ...(links[l].lost ? { lost: links[l].lost } : {}), r: rowOf(links[l].p) };
     printings[pid] = { ...rest, ...ls };
   }
 
@@ -422,7 +433,6 @@ export function buildPrintings({ catalog, lookups, products, guide, previous = n
     const r = printings[pid];
     for (const l of LANGS) {
       const m = r[l] && !r[l].lost ? deps.marketOf(r[l].p) : null;
-      if (m && m !== l && r[l].m === 'pin') report.pinChecks.structural.push({ kind: 'market', pid, lang: l, product: r[l].p, sold: m, refused: false });
       if (m && m !== l) report.marketMismatch.push({ pid, slot: l, product: r[l].p, sold: m, q: r[l].q, m: r[l].m, candidates: lookups.all(r.img.split('_')[0], l).slice(0, 6) });
     }
   }

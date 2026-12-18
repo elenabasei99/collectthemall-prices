@@ -469,6 +469,9 @@ test('a link whose product is sold in another market than its slot is freed and 
   const pinned = buildPrintings({ catalog: catalogue({ sets: w.sets, promos: [] }), lookups: productLookups(indexOnePiece(w.singles, w.nonsingles)), products: productCodes(w.singles), guide: new Map(w.guide.map((x) => [x.idProduct, x])), previous: prev, history: null, pins: { 'op1:OP-20:OP20-001_p1:parallel': { en: 303 } }, aliases: {}, priority: [], deps: { ...deps, marketOf }, today: '2026-12-15', updated: '2026-12-15' });
   assert.equal(P(pinned.file, 'op1:OP-20:OP20-001_p1:parallel').en.p, 303);
   assert.deepEqual(pinned.report.marketMismatch.map((x) => [x.pid, x.slot, x.product, x.sold]), [['op1:OP-20:OP20-001_p1:parallel', 'en', 303, 'as']]);
+  // kept for review, but a structurally contradicted pin is not a confirmation: estimated, flagged, and listed as a structural contradiction
+  assert.deepEqual([P(pinned.file, 'op1:OP-20:OP20-001_p1:parallel').en.q, P(pinned.file, 'op1:OP-20:OP20-001_p1:parallel').en.x, P(pinned.file, 'op1:OP-20:OP20-001_p1:parallel').en.m], ['estimated', 'market', 'pin']);
+  assert.deepEqual(pinned.report.pinChecks.structural.map((x) => [x.kind, x.refused]).sort(), [['expansion', false], ['market', false]]); // a product of another market is also outside the expansions that sell this scope
 });
 
 test('the language of a Non-English or Asia link is uncertain unless a pin says someone verified it', () => {
