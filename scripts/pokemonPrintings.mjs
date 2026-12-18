@@ -148,7 +148,7 @@ export function buildCard(family, card, legacy, previous, lookups, pins = {}, al
     if (v.cm) have.cms.add(v.cm);
   }
   const list = [...combos.values()];
-  // the print the published row prices today: the first unstamped variant that names a product (as parseCardFile chooses)
+  // the first unstamped variant that names a product (as parseCardFile chooses): TCGdex's list order, which is where `lg` and the anchor of a shared product come from; neither says which print Cardmarket prices
   const first = card.variants.find((v) => !v.stamps.length && v.cm);
   // with no product on any variant the published row used the card-level one: it stands for the plain print
   const rawFirst = first?.cm ?? card.cmCard ?? null;
@@ -169,10 +169,11 @@ export function buildCard(family, card, legacy, previous, lookups, pins = {}, al
   for (const group of byProduct.values()) {
     if (group.length > 1 && new Set(group.map(coreOf)).size > 1) {
       flags.push('shared-product');
-      // the print the published row prices keeps its own standing (and what differs from it only by a filter); the others that claim the product conflict.
-      // The plain print stands first when it shares the product: the order TCGdex lists variants in must not make a copyright-year or other
-      // variant the confirmed one (Fossil Horsea lists its 1999-2000 print first, on the one product every print shares)
-      const anchor = group.find((c) => c.slug === '' && !c.stamps.length) ?? (first ? group.find((c) => c.slug === slugOf(first)) : undefined);
+      // The print TCGdex lists first (the one the published row prices) keeps its standing, and what differs from it only by a filter; the others that claim
+      // the product conflict. That is the ORDER of TCGdex's list, not evidence about the print: Cardmarket has one product here and does not say which
+      // print it prices. A plain print is NOT put first on that account (tried in 2D-3C and withdrawn: 157 cards would have changed standing with no
+      // product-specific support). A link is confirmed beyond this only by a reviewed pin.
+      const anchor = first ? group.find((c) => c.slug === slugOf(first)) : undefined;
       for (const c of group) if (!anchor || coreOf(c) !== coreOf(anchor)) c.conflict = true;
     }
     else if (group.some((c, i) => group.some((o, j) => j > i && o.slug === c.slug && o.finish !== c.finish && c.finish !== 'reverse' && o.finish !== 'reverse'))) flags.push('finishes-share-product');
