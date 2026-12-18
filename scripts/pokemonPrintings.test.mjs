@@ -179,6 +179,15 @@ test('the plain print stands on a shared product whatever order TCGdex lists the
   assert.deepEqual(Object.fromEntries(plainFirst.p.map((p) => [p.x, p.f.normal.q])), q);
 });
 
+test('the same on a modern shape: a foil-pattern reverse listed before the plain normal print on one product (Legendary Collection Psyduck)', () => {
+  PRODUCTS[274853] = 'Psyduck'; GUIDE[274853] = [11.02, 655.6];
+  const psyduck = card('lc-88', 'Psyduck', [v('reverse', 274853, { foil: 'firework' }), v('normal', 274853)]);
+  const { entry } = buildCard('en', psyduck, row(274853), undefined, lookups);
+  assert.equal(entry.p.find((p) => p.x === '').f.normal.q, 'confirmed');
+  assert.equal(entry.p.find((p) => p.x === '..firework').f.reverse.q, 'conflict');
+  assert.equal(entry.lg, '..firework'); // the legacy mapping is untouched
+});
+
 test('a card with an untyped variant is never "single", and a single card has no link for a finish the published row does not list', () => {
   const untyped = buildCard('en', card('sv1-031', 'Mew', [v(null, 835903)]), row(835903), undefined, lookups);
   assert.equal(untyped.status, 'listed');
