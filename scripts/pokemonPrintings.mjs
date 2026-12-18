@@ -169,12 +169,14 @@ export function buildCard(family, card, legacy, previous, lookups, pins = {}, al
   for (const group of byProduct.values()) {
     if (group.length > 1 && new Set(group.map(coreOf)).size > 1) {
       flags.push('shared-product');
-      // The print TCGdex lists first (the one the published row prices) is the one that does not conflict, with what differs from it only by a filter; the others
-      // that claim the product conflict. That is the ORDER of TCGdex's list, not evidence about the print: Cardmarket has one product here and does not say
-      // which print it prices. So none of them is `confirmed` (c.shared: the link is `estimated`), unless a reviewed pin says so below, and a plain print is NOT
-      // put first on that account (tried in 2D-3C and withdrawn). A reviewed merge of one card listed twice is not a shared product.
-      const anchor = first ? group.find((c) => c.slug === slugOf(first)) : undefined;
-      for (const c of group) { c.shared = !merges.some((m) => m.family === family && m.card === card.id && (m.drop === c.slug || m.keep === c.slug)); if (!anchor || coreOf(c) !== coreOf(anchor)) c.conflict = true; }
+      // Cardmarket has one product here and does not say which print it prices; TCGdex's list order is no evidence either (the first-listed print used
+      // to be the one that stood, and a plain print first was tried and withdrawn). So every print that claims the product gets the SAME standing:
+      // `estimated` (the product is the card's, the print is not shown to be its own), never confirmed, never privileged. Only a reviewed pin
+      // (below) confirms, and a filter (1st edition, reverse) still tells prints apart on one product. A reviewed merge (one card TCGdex lists
+      // twice) is not a shared product, for the finish the two prints have in common.
+      const twin = (c) => merges.some((m) => m.family === family && m.card === card.id && (m.drop === c.slug || m.keep === c.slug)
+        && list.some((o) => o !== c && o.slug === (c.slug === m.drop ? m.keep : m.drop) && o.finish === c.finish)); // the same finish of the print it is merged with
+      for (const c of group) c.shared = !twin(c);
     }
     else if (group.some((c, i) => group.some((o, j) => j > i && o.slug === c.slug && o.finish !== c.finish && c.finish !== 'reverse' && o.finish !== 'reverse'))) flags.push('finishes-share-product');
   }

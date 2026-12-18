@@ -148,38 +148,39 @@ test('conflicting provider evidence is flagged, never resolved: one print and fi
   assert.equal(same.status, 'single'); // listed twice with one product: one
   const shared = buildCard('en', card('sv1-012', 'Mew', [v('normal', 835903), v('reverse', 835903, { foil: 'pokeball' })]), undefined, undefined, lookups);
   assert.ok(shared.flags.includes('shared-product'));
-  assert.equal(shared.entry.p[1].f.reverse.q, 'conflict');
-  assert.equal(shared.entry.p[0].f.normal.q, 'estimated'); // the print the published row prices does not conflict, but the shared product confirms none
+  assert.equal(shared.entry.p[1].f.reverse.q, 'estimated'); // a shared product: every print the same, none confirmed
+  assert.equal(shared.entry.p[0].f.normal.q, 'estimated'); // the shared product confirms none, and none is told apart from the other by its position
   const share = buildCard('en', card('sv1-013', 'Mew', [v('normal', 835903), v('holo', 835903)]), undefined, undefined, lookups);
   assert.equal(share.status, 'single'); // normal and holo of one print on one product: noted, not a conflict
   assert.ok(share.flags.includes('finishes-share-product'));
 });
 
-test('a shared product conflicts only for the prints that differ from the one the published row prices (or by more than a filter)', () => {
+test('a shared product gives every print that claims it the same estimated standing; a filter (1st edition) still tells prints apart', () => {
   const c = card('sv1-030', 'Mew', [v('normal', 835903), v('reverse', 835903, { stamps: ['set-logo'] }), v('normal', 835903, { stamps: ['1st-edition'] }), v('normal', 835903, { subtype: 'x' })]);
   const { entry } = buildCard('en', c, row(835903), undefined, lookups);
   const q = Object.fromEntries(entry.p.map((p) => [p.x, Object.values(p.f).map((l) => l.q).join()]));
-  assert.deepEqual(q, { '': 'estimated', '.set-logo': 'conflict', '.1st-edition': 'estimated', x: 'conflict' });
+  assert.deepEqual(q, { '': 'estimated', '.set-logo': 'estimated', '.1st-edition': 'estimated', x: 'estimated' });
   assert.deepEqual(entry.p.find((p) => p.x === '.1st-edition').f.normal.flt, ['firstEd']);
 });
 
-test('plainness and list order are no evidence: on a shared product no print is confirmed (the one TCGdex lists first is estimated, the others conflict), and only a reviewed pin confirms (Fossil Horsea, Legendary Collection Psyduck)', () => {
+test('plainness and list order are no evidence: every print on a shared product gets the same standing, in either order, and only a reviewed pin confirms (Fossil Horsea, Legendary Collection Psyduck)', () => {
   PRODUCTS[273910] = 'Horsea'; GUIDE[273910] = [0.05, 0]; PRODUCTS[274853] = 'Psyduck'; GUIDE[274853] = [11.02, 655.6];
   const horsea = card('base3-49', 'Horsea', [v('normal', 273910, { subtype: '1999-2000-copyright' }), v('normal', 273910), v('normal', 273910, { stamps: ['1st-edition'] })]);
   const qOf = (e) => Object.fromEntries(e.p.map((p) => [p.x, Object.values(p.f)[0].q]));
   const first = buildCard('en', horsea, row(273910), undefined, lookups);
-  assert.deepEqual(qOf(first.entry), { '1999-2000-copyright': 'estimated', '': 'conflict', '.1st-edition': 'conflict' }); // TCGdex's order decides who conflicts, and confirms nothing
+  const all = { '1999-2000-copyright': 'estimated', '': 'estimated', '.1st-edition': 'estimated' };
+  assert.deepEqual(qOf(first.entry), all);
   assert.ok(first.flags.includes('shared-product'));
-  assert.equal(first.entry.lg, '1999-2000-copyright'); // advisory: the print TCGdex lists first
-  const plainFirst = buildCard('en', card('base3-49', 'Horsea', [...horsea.variants].reverse()), row(273910), undefined, lookups).entry;
-  assert.deepEqual(qOf(plainFirst), { '1999-2000-copyright': 'conflict', '': 'estimated', '.1st-edition': 'estimated' }); // the other order, the other anchor: so it is the order, not the print
+  assert.equal(first.entry.lg, '1999-2000-copyright'); // advisory: the print TCGdex lists first, and nothing more
+  const reversed = buildCard('en', card('base3-49', 'Horsea', [...horsea.variants].reverse()), row(273910), undefined, lookups).entry;
+  assert.deepEqual(qOf(reversed), all); // the order changes nothing
   const pinned = buildCard('en', horsea, row(273910), undefined, lookups, { 'pk1:en:base3-49': { normal: { cm: 273910 } } }).entry;
   assert.equal(pinned.p.find((p) => p.x === '').f.normal.q, 'confirmed');
   assert.equal(pinned.p.find((p) => p.x === '').f.normal.pin, 1);
+  assert.equal(pinned.p.find((p) => p.x === '1999-2000-copyright').f.normal.q, 'estimated');
   const psyduck = card('lc-88', 'Psyduck', [v('reverse', 274853, { foil: 'firework' }), v('normal', 274853)]);
   const { entry } = buildCard('en', psyduck, row(274853), undefined, lookups);
-  assert.equal(entry.p.find((p) => p.x === '').f.normal.q, 'conflict');
-  assert.equal(entry.p.find((p) => p.x === '..firework').f.reverse.q, 'estimated');
+  assert.deepEqual(qOf(entry), { '..firework': 'estimated', '': 'estimated' });
   assert.equal(entry.lg, '..firework');
 });
 
@@ -366,7 +367,7 @@ test('one TCGdex already types Reverse gets the reverse column instead of a conf
   assert.deepEqual(printOf(covered, '.set-logo').f.reverse, { cm: 733596, col: 'h', flt: ['reverse'], q: 'confirmed' });
   assert.ok(!covered.flags.includes('reverse-retyped'));
   const other = one(card('sv99-1', 'Bulbasaur', vars), row(733596, 'hr'));
-  assert.equal(printOf(other, '.set-logo').f.reverse.q, 'conflict');
+  assert.equal(printOf(other, '.set-logo').f.reverse.q, 'estimated'); // a shared product: no print is confirmed, none conflicts
   assert.deepEqual(printOf(other, '.set-logo').f.reverse.v, [0.19, 0.42]);
 });
 
@@ -393,7 +394,7 @@ test('a card TCGdex lists twice, plain and Gold, becomes one print; the kept pri
   const r = one(mew, row(733596, 'h'));
   assert.deepEqual(r.entry.p.map((p) => p.x), ['..gold', '..gold.jumbo']);
   assert.equal(printOf(r, '..gold').f.holo.q, 'confirmed'); // was a conflict beside the plain print
-  assert.equal(printOf(r, '..gold').f.metal.q, 'conflict'); // a metal card is not priced at the holo's product
+  assert.equal(printOf(r, '..gold').f.metal.q, 'estimated'); // a metal card is not shown to be priced at the holo's product: never confirmed
   assert.ok(printOf(r, '..gold.jumbo').f.holo);
 });
 
