@@ -730,11 +730,13 @@ async function main() {
   }
   sources.cardmarketOnePiece = opGuide.createdAt ?? null; sources.cardmarketPokemon = pkGuide.createdAt ?? null;
   sources.optcg = optcgError ? null : BUILT; // read during this build
-  sources.tcgdex = tcgdexClone ? commitDate(process.env.TCGDEX_DIR ?? join(tmpdir(), 'tcgdex-cards-database')) : null;
+  // TCGdex's repository may be quiet for days: what counts is that it was read today; its newest commit is kept beside, for reference only
+  sources.tcgdex = tcgdexClone ? BUILT : null;
+  const tcgdexCommit = tcgdexClone ? commitDate(process.env.TCGDEX_DIR ?? join(tmpdir(), 'tcgdex-cards-database')) : null;
   // `built` is when this run started (the id's time), `published` when the files were written; a source's date older than
   // `updated` by days, or null, is a source that did not refresh (its part is then in `parts` as kept from yesterday)
   await writeFile(join(OUT, 'meta.json'), JSON.stringify({
-    format: 2, buildId: BUILD_ID, published: new Date().toISOString(), sources,
+    format: 2, buildId: BUILD_ID, published: new Date().toISOString(), sources, sourceDates: { tcgdexCommit },
     updated, built: BUILT, onepieceCards: Object.keys(onepiece).length, reprintVersions: Object.keys(byId).length,
     sealedProducts: sealed.length, allPartsUpdated: Object.entries(parts).every(([name, x]) => x.ok || name === 'One Piece printings' || name === 'Pokémon printings' || name === 'Pokémon printing prices' || name === 'Pokémon evidence'), parts, // printings: nothing reads them yet, so their failure must not raise the app's "prices partly old" notice
   }, null, 2) + '\n');
