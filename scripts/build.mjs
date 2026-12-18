@@ -620,6 +620,7 @@ async function main() {
       today: new Date().toISOString().slice(0, 10), updated, built: BUILT,
     });
     checkComplete(file, previous);
+    if (report.aliasesInvalid?.length || report.aliasesBroken?.length) throw new Error(`print id aliases are broken or loop (${[...(report.aliasesInvalid ?? []), ...(report.aliasesBroken ?? []).map(([f]) => `${f}: no live print`)].join('; ')}): not published`);
     if (report.pidCollisions.length) throw new Error(`${report.pidCollisions.length} printing ids collide (${report.pidCollisions[0].join(' / ')}): not published`);
     if (Object.keys(file.prints).length < 1000) throw new Error(`only ${Object.keys(file.prints).length} cards with printings`);
     const text = JSON.stringify(compactFile(file));

@@ -60,6 +60,18 @@ export function parseVariants(text) {
 export const slugOf = (v) => [v.subtype ?? '', (v.stamps ?? []).join('+'), v.foil ?? '', v.size ?? ''].join('.').replace(/\.+$/, '');
 export const cardKey = (family, id) => `${family}:${id}`;
 export const pidOf = (family, id, slug) => `${PID_PREFIX}:${cardKey(family, id)}${slug ? `:${slug}` : ''}`;
+/** What is wrong with a map of retired print ids (the same rule as the app's `aliasProblems`): not a print id, itself, or a loop. */
+export function aliasProblems(map) {
+  const bad = [], isPid = (p) => typeof p === 'string' && /^pk1:[^:]+:[^:]+(:[^:]*)?$/.test(p);
+  for (const [from, to] of Object.entries(map)) {
+    if (!isPid(from) || !isPid(to)) { bad.push(`${from}: not a print id`); continue; }
+    if (from === to) { bad.push(`${from}: leads to itself`); continue; }
+    let p = to, steps = 0;
+    while (map[p] !== undefined && p !== from && steps++ <= Object.keys(map).length) p = map[p];
+    if (p === from) bad.push(`${from}: loops back to itself`);
+  }
+  return bad;
+}
 export const parsePid = (pid) => { const [, family, id, slug = ''] = pid.split(':'); return { family, id, slug }; };
 export const finishOf = (type) => (FINISHES.includes(type) ? type : 'unknown');
 const hasFirstEd = (v) => v.stamps.includes('1st-edition');
@@ -283,6 +295,7 @@ export function buildPokemonPrintings({ families, previous = null, aliases = {},
   // retired print ids stay in the file for good (the app also ships them): a saved card keeps the id it was given. Each must lead to a live print.
   if (Object.keys(aliases).length) {
     file.aliases = { ...aliases };
+    report.aliasesInvalid = aliasProblems(aliases);
     report.aliasesBroken = Object.entries(aliases).filter(([, to]) => { const { family, id, slug } = parsePid(to); return !file.prints[cardKey(family, id)]?.p.some((e) => e.x === slug && !e.gone); });
   }
   file.check = manifestOf(file);

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildCard, buildPokemonPrintings, buildProductPrices, checkComplete, compactFile, manifestOf, productsOf, lookupPrint, packIds, parsePid, parseVariants, pidOf, slugOf, unpackIds } from './pokemonPrintings.mjs';
+import { aliasProblems, buildCard, buildPokemonPrintings, buildProductPrices, checkComplete, compactFile, manifestOf, productsOf, lookupPrint, packIds, parsePid, parseVariants, pidOf, slugOf, unpackIds } from './pokemonPrintings.mjs';
 
 // Cardmarket's catalogue and guide for the fixtures: product → name and (normal, holo) prices
 const PRODUCTS = { 273699: 'Charizard', 660224: 'Charizard', 273753: 'Pikachu', 660169: 'Pikachu', 660170: 'Pikachu', 275586: 'Pikachu', 362859: 'Pikachu',
@@ -323,7 +323,7 @@ test('a reviewed finish correction keeps the print id and the link, needs the ca
 });
 
 /* ------------------------------------------------------------------ Phase 2D-3A: reverse prints and merges */
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 const RULES = { reverses: [{ family: 'en', sets: ['ex8', 'ex11'], prints: ['.set-logo'], except: ['ex11-9'] }], merges: [{ family: 'en', card: 'sv06.5-095', keep: '..gold', drop: '' }, { family: 'en', card: 'sv03.5-205', keep: '..gold', drop: '' }] };
 const one = (c, legacy, rules = RULES) => buildCard('en', c, legacy, undefined, lookups, {}, {}, [], rules);
 const printOf = (e, x) => e.entry.p.find((p) => p.x === x);
@@ -410,4 +410,24 @@ test('the reviewed rule files agree: every merge has its alias, every alias lead
   for (const x of [...merges, ...rules]) assert.ok(x.sources?.length && x.checked, 'sourced and dated');
   assert.deepEqual(rules.flatMap((r) => r.sets).sort(), ['ex10', 'ex11', 'ex12', 'ex13', 'ex14', 'ex15', 'ex16', 'ex5', 'ex6', 'ex7', 'ex8', 'ex9']);
   // the app ships a copy of the aliases (src/data/fixtures/pokemonPidAliases.json): this is the one to copy from
+});
+
+test('alias problems: not a print id, itself and loops are found; chains and the shipped list are fine', () => {
+  assert.deepEqual(aliasProblems({ 'pk1:en:a-1': 'pk1:en:a-1' }).length, 1);
+  assert.equal(aliasProblems({ 'pk1:en:a-1': 'pk1:en:a-1:.x', 'pk1:en:a-1:.x': 'pk1:en:a-1' }).length, 2);
+  assert.equal(aliasProblems({ 'op1:x:y': 'pk1:en:a-1' }).length, 1);
+  assert.deepEqual(aliasProblems({ 'pk1:en:a-1': 'pk1:en:a-1:.x', 'pk1:en:a-1:.x': 'pk1:en:a-1:.y' }), []);
+  const { aliases } = JSON.parse(readFileSync(new URL('./pokemonPrintingAliases.json', import.meta.url), 'utf8'));
+  assert.deepEqual(aliasProblems(aliases), []);
+  // a loop in the list is reported by the build, which then refuses to publish
+  const loop = { 'pk1:en:sv06.5-095': 'pk1:en:sv06.5-095:..gold', 'pk1:en:sv06.5-095:..gold': 'pk1:en:sv06.5-095' };
+  const { report } = build([card('sv06.5-095', 'Bulbasaur', [v('holo', 733596, { foil: 'gold' })])], { 'sv06.5-095': row(733596, 'h') }, { aliases: loop });
+  assert.equal(report.aliasesInvalid.length, 2);
+});
+
+test('the app ships the same list of retired print ids (compared when the app repo sits beside this one)', (t) => {
+  const app = new URL('../../CollectThemAll/src/data/fixtures/pokemonPidAliases.json', import.meta.url);
+  if (!existsSync(app)) return t.skip('app repo not beside this one');
+  const ours = JSON.parse(readFileSync(new URL('./pokemonPrintingAliases.json', import.meta.url), 'utf8')).aliases;
+  assert.deepEqual(JSON.parse(readFileSync(app, 'utf8')).aliases, ours);
 });
