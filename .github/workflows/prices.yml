@@ -32,7 +32,13 @@ jobs:
           node-version: 24
       - name: Roll back to a kept day
         if: inputs.rollback != ''
-        run: node scripts/snapshots.mjs rollback '${{ inputs.rollback }}'
+        env:
+          ROLLBACK: ${{ inputs.rollback }}
+          GIT_AUTHOR_NAME: github-actions
+          GIT_AUTHOR_EMAIL: github-actions@users.noreply.github.com
+          GIT_COMMITTER_NAME: github-actions
+          GIT_COMMITTER_EMAIL: github-actions@users.noreply.github.com
+        run: node scripts/snapshots.mjs rollback "$ROLLBACK"
       - name: Test
         if: inputs.rollback == ''
         run: node --test scripts/snapshots.test.mjs scripts/build.test.mjs scripts/pokemonJa.test.mjs scripts/pokemonImages.test.mjs scripts/releaseDates.test.mjs scripts/tcgdexPrices.test.mjs scripts/cardmarketExtras.test.mjs scripts/cardmarketMatch.test.mjs scripts/onepieceImages.test.mjs scripts/printings.test.mjs scripts/expansionClass.test.mjs scripts/corrections.test.mjs scripts/pokemonPrintings.test.mjs scripts/pokemonEvidence.test.mjs
@@ -53,6 +59,8 @@ jobs:
         run: |
           git config user.name "collectthemall-prices bot"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # a build that is not fit (a file missing, cut short, or of another build while every part claims success) is not published at all
+          node scripts/datasets.mjs verify
           # a commit holding only data/, with no parent: the data branch is replaced, not added to
           export GIT_INDEX_FILE="$RUNNER_TEMP/prices-index"
           git add data

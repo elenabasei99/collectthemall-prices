@@ -9,6 +9,7 @@ import { buildReleaseDates, downloadReleaseSources } from './releaseDates.mjs';
 import { downloadOnePieceGroups, matchOnePieceImages } from './onepieceImages.mjs';
 import { buildEvidence } from './pokemonEvidence.mjs';
 import { buildPokemonPrintings, buildProductPrices, checkComplete, compactFile, parseVariants, readablePrevious as readablePokemonPrintings, unpackIds } from './pokemonPrintings.mjs';
+import { coherence } from './datasets.mjs';
 import { cloneTcgdex, commitDate, priceCards, readDataFolder, tcgplayerVersions, versionsOfCode, withVersions } from './tcgdexPrices.mjs';
 import { checkJapanese, matchProducts } from './cardmarketMatch.mjs';
 import { expansionLabels, onePieceExtras, pokemonExtras } from './cardmarketExtras.mjs';
@@ -578,7 +579,7 @@ async function main() {
       const cards = priceCards(list, pkGuide.priceGuides);
       if (Object.keys(cards).length < (name === 'en' ? 15000 : 8000)) throw new Error(`only ${Object.keys(cards).length} ${name} cards`);
       await mkdir(join(OUT, 'pokemon'), { recursive: true });
-      await writeFile(join(OUT, 'pokemon', `tcgdex-${name}.json`), JSON.stringify({ updated, columns, cards }));
+      await writeFile(join(OUT, 'pokemon', `tcgdex-${name}.json`), JSON.stringify({ updated, buildId: BUILD_ID, columns, cards }));
       console.log(`TCGdex ${name}: ${Object.keys(cards).length} cards priced`);
       done(`Pokémon prices (${name})`, { cards: Object.keys(cards).length, ...fixed });
     }
@@ -630,7 +631,7 @@ async function main() {
     if (report.aliasesInvalid?.length || report.aliasesBroken?.length) throw new Error(`print id aliases are broken or loop (${[...(report.aliasesInvalid ?? []), ...(report.aliasesBroken ?? []).map(([f]) => `${f}: no live print`)].join('; ')}): not published`);
     if (report.pidCollisions.length) throw new Error(`${report.pidCollisions.length} printing ids collide (${report.pidCollisions[0].join(' / ')}): not published`);
     if (Object.keys(file.prints).length < 1000) throw new Error(`only ${Object.keys(file.prints).length} cards with printings`);
-    const text = JSON.stringify(compactFile(file));
+    const text = JSON.stringify({ ...compactFile(file), buildId: BUILD_ID });
     await mkdir(join(OUT, 'pokemon'), { recursive: true });
     await writeFile(join(OUT, 'pokemon', 'pokemon-printings.json'), text);
     const { flagged, ...summary } = report;
@@ -639,7 +640,7 @@ async function main() {
     done('Pokémon printings', { listed: Object.keys(file.prints).length, counts: report.counts, flags: report.flags, bytes: text.length });
     // the price rows of the products those printings point at (nothing in the app prices by print yet: read by the Settings review only)
     try {
-      const prices = JSON.stringify(buildProductPrices(file, guideOf, updated));
+      const prices = JSON.stringify({ ...buildProductPrices(file, guideOf, updated), buildId: BUILD_ID });
       await writeFile(join(OUT, 'pokemon', 'pokemon-printing-prices.json'), prices);
       console.log(`Pokémon printing prices: ${prices.length} bytes`);
       done('Pokémon printing prices', { products: JSON.parse(prices).count, bytes: prices.length });
@@ -661,7 +662,7 @@ async function main() {
     const cards = await readDataFolder(dirs.en, (text) => ({ tp: Number(/\btcgplayer\s*:\s*(\d+)/.exec(text)?.[1]) || null }));
     const { file, report } = buildEvidence({ cards, statusOf: (id) => status.get(id), groups: tpEnglish.groups, paired: tpEnglish.paired, unread: tpEnglish.unread, updated });
     if (file.count < 2000) throw new Error(`only ${file.count} cards with evidence`);
-    const text = JSON.stringify(file);
+    const text = JSON.stringify({ ...file, buildId: BUILD_ID });
     await writeFile(join(OUT, 'pokemon', 'pokemon-evidence.json'), text);
     console.log(`Pokémon evidence: ${file.count} cards, ${report.withOthers} listed elsewhere too, ${report.disagree.length} left out as disagreeing, ${text.length} bytes`);
     done('Pokémon evidence', { cards: file.count, withOthers: report.withOthers, disagree: report.disagree.length, noProduct: report.noProduct.length, bytes: text.length });
@@ -737,6 +738,7 @@ async function main() {
   // `updated` by days, or null, is a source that did not refresh (its part is then in `parts` as kept from yesterday)
   await writeFile(join(OUT, 'meta.json'), JSON.stringify({
     format: 2, buildId: BUILD_ID, published: new Date().toISOString(), sources, sourceDates: { tcgdexCommit },
+    datasets: await coherence(OUT),
     updated, built: BUILT, onepieceCards: Object.keys(onepiece).length, reprintVersions: Object.keys(byId).length,
     sealedProducts: sealed.length, allPartsUpdated: Object.entries(parts).every(([name, x]) => x.ok || name === 'One Piece printings' || name === 'Pokémon printings' || name === 'Pokémon printing prices' || name === 'Pokémon evidence'), parts, // printings: nothing reads them yet, so their failure must not raise the app's "prices partly old" notice
   }, null, 2) + '\n');
