@@ -166,6 +166,9 @@ export const HISTORY_VERSION = 1;
 /** Below this (EUR or USD) prices are too noisy to call two sources contradictory. */
 const MIN_EVIDENCE = 0.5;
 
+/** Who checked a pin, how and when (from the pin file): kept on the link and in the permanent ledger. */
+export const provenanceOf = (pin) => (pin?.by || pin?.method || pin?.verified ? { pv: { ...(pin.by ? { by: pin.by } : {}), ...(pin.method ? { method: pin.method } : {}), ...(pin.verified ? { on: pin.verified } : {}) } } : {});
+
 const validLink = (m) => !!m && Number.isInteger(m.p) && ['confirmed', 'estimated'].includes(m.q) && typeof m.since === 'string';
 
 /** A previous file is usable only in its own format. */
@@ -191,24 +194,24 @@ export function contradictions(printings, eurOf) {
     if (r.gone || r.collision || !(r.usd >= MIN_EVIDENCE)) continue;
     // English only: OPTCG's USD is an English-market price, no evidence for a Japanese product
     const l = 'en';
-    if (r[l] && !r[l].lost) { const eur = eurOf(r[l].p); if (eur >= MIN_EVIDENCE) links.push({ pid, l, q: r[l].q, p: r[l].p, usd: r.usd, eur, code: r.img.split('_')[0], set: pid.split(':')[1], cat: r.cat }); }
+    if (r[l] && !r[l].lost) { const eur = eurOf(r[l].p); if (eur >= MIN_EVIDENCE) links.push({ pid, l, q: r[l].q, m: r[l].m, p: r[l].p, usd: r.usd, eur, code: r.img.split('_')[0], set: pid.split(':')[1], cat: r.cat }); }
   }
   const sure = links.filter((x) => x.q === 'confirmed').map((x) => x.eur / x.usd).sort((a, b) => a - b);
   const median = sure.length ? sure[Math.floor(sure.length / 2)] : null;
   const out = [];
   if (median) for (const x of links) {
-    if (x.q !== 'estimated') continue;
+    if (x.q !== 'estimated' && x.m !== 'pin') continue;
     const ratio = x.eur / x.usd / median;
-    if (ratio > RANK_RATIO || ratio < 1 / RANK_RATIO) out.push({ kind: 'ratio', lang: x.l, pid: x.pid, product: x.p, usd: x.usd, eur: x.eur, off: Math.round((ratio > 1 ? ratio : 1 / ratio) * 10) / 10 });
+    if (ratio > RANK_RATIO || ratio < 1 / RANK_RATIO) out.push({ kind: 'ratio', ...(x.m === 'pin' ? { pinned: true } : {}), lang: x.l, pid: x.pid, product: x.p, usd: x.usd, eur: x.eur, off: Math.round((ratio > 1 ? ratio : 1 / ratio) * 10) / 10 });
   }
   const byCode = new Map();
   // printings of one code in one set are priced from the same expansion; across sets they are not comparable
   for (const x of links) (byCode.get(`${x.l}|${x.set}|${x.code}`) ?? byCode.set(`${x.l}|${x.set}|${x.code}`, []).get(`${x.l}|${x.set}|${x.code}`)).push(x);
   for (const group of byCode.values()) for (let i = 0; i < group.length; i++) for (let j = i + 1; j < group.length; j++) {
     const a = group[i], b = group[j];
-    if (a.cat === 'promo' || b.cat === 'promo' || (a.q !== 'estimated' && b.q !== 'estimated')) continue;
+    if (a.cat === 'promo' || b.cat === 'promo' || (a.q !== 'estimated' && a.m !== 'pin' && b.q !== 'estimated' && b.m !== 'pin')) continue;
     const [lo, hi] = a.usd <= b.usd ? [a, b] : [b, a];
-    if (hi.usd / lo.usd >= RANK_SEPARATION && lo.eur / hi.eur >= RANK_SEPARATION) out.push({ kind: 'order', lang: a.l, pids: [lo.pid, hi.pid], products: [lo.p, hi.p], usd: [lo.usd, hi.usd], eur: [lo.eur, hi.eur] });
+    if (hi.usd / lo.usd >= RANK_SEPARATION && lo.eur / hi.eur >= RANK_SEPARATION) out.push({ kind: 'order', ...(a.m === 'pin' || b.m === 'pin' ? { pinned: true } : {}), lang: a.l, pids: [lo.pid, hi.pid], products: [lo.p, hi.p], usd: [lo.usd, hi.usd], eur: [lo.eur, hi.eur] });
   }
   return out.sort((a, b) => a.kind.localeCompare(b.kind) || (a.pid ?? a.pids[0]).localeCompare(b.pid ?? b.pids[0]) || a.lang.localeCompare(b.lang));
 }
@@ -261,6 +264,7 @@ export function buildPrintings({ catalog, lookups, products, guide, previous = n
   const claimed = Object.fromEntries(LANGS.map((l) => [l, new Map()]));
   const wanted = Object.fromEntries(LANGS.map((l) => [l, new Map()]));
   const langOk = new Set();
+  const pinOf = new Map(); // `${pid}|${lang}` → the pin entry that names it
   for (const pid of Object.keys(pins).sort()) {
     const target = out.has(pid) ? pid : aliasTo.get(pid);
     if (!target) { report.orphanPins.push(pid); continue; }
@@ -269,6 +273,7 @@ export function buildPrintings({ catalog, lookups, products, guide, previous = n
       if (id == null) continue;
       if (!Number.isInteger(id) || !products.has(id)) { report.orphanPins.push(`${pid} ${l} ${id}`); continue; }
       (wanted[l].get(id) ?? wanted[l].set(id, []).get(id)).push(target);
+      pinOf.set(`${target}|${l}`, pins[pid]);
       if (pins[pid].langVerified?.includes(l)) langOk.add(`${target}|${l}`);
     }
   }
@@ -278,7 +283,7 @@ export function buildPrintings({ catalog, lookups, products, guide, previous = n
     if (rec.collision) { report.conflicts.push(`${pids[0]} is an unreviewed duplicate listing: pin ignored`); continue; }
     const same = rec.links[l]?.p === id && rec.links[l].m === 'pin';
     // a person who checked the language of that product's cards says so in the pin (`langVerified: ["ja"]`); otherwise ja and as stay language-uncertain
-    rec.links[l] = { p: id, q: 'confirmed', m: 'pin', ...(l !== 'en' && langOk.has(`${pids[0]}|${l}`) ? { lv: 1 } : {}), since: same ? rec.links[l].since : today };
+    rec.links[l] = { p: id, q: 'confirmed', m: 'pin', ...(l !== 'en' && langOk.has(`${pids[0]}|${l}`) ? { lv: 1 } : {}), ...provenanceOf(pinOf.get(`${pids[0]}|${l}`)), since: same ? rec.links[l].since : today };
     claimed[l].set(id, pids[0]);
   }
 
@@ -386,7 +391,7 @@ export function buildPrintings({ catalog, lookups, products, guide, previous = n
   for (const pid of [...out.keys()].sort()) {
     const { links, ...rest } = out.get(pid);
     const ls = {};
-    for (const l of LANGS) if (links[l]) ls[l] = { p: links[l].p, q: links[l].q, m: links[l].m, ...(links[l].ev ? { ev: links[l].ev } : {}), ...(links[l].lv ? { lv: 1 } : {}), since: links[l].since, ...(links[l].lost ? { lost: links[l].lost } : {}), r: rowOf(links[l].p) };
+    for (const l of LANGS) if (links[l]) ls[l] = { p: links[l].p, q: links[l].q, m: links[l].m, ...(links[l].ev ? { ev: links[l].ev } : {}), ...(links[l].lv ? { lv: 1 } : {}), ...(links[l].pv ? { pv: links[l].pv } : {}), since: links[l].since, ...(links[l].lost ? { lost: links[l].lost } : {}), r: rowOf(links[l].p) };
     printings[pid] = { ...rest, ...ls };
   }
 
@@ -436,8 +441,8 @@ export function nextHistory({ history, printings, retired, aliases, today, updat
     if (!r[l]) continue;
     const list = ((links[pid] ??= {})[l] ??= []);
     const open = list.find((e) => e.p === r[l].p);
-    if (open) { open.q = r[l].q; open.m = r[l].m; if (open.end) { delete open.end; delete open.why; open.back = today; } }
-    else list.push({ p: r[l].p, q: r[l].q, m: r[l].m, since: r[l].since });
+    if (open) { open.q = r[l].q; open.m = r[l].m; if (r[l].pv) open.pv = r[l].pv; if (open.end) { delete open.end; delete open.why; open.back = today; } }
+    else list.push({ p: r[l].p, q: r[l].q, m: r[l].m, ...(r[l].pv ? { pv: r[l].pv } : {}), since: r[l].since });
   }
   for (const pid of Object.keys(links)) for (const l of LANGS) for (const e of links[pid][l] ?? []) {
     if (e.end || printings[pid]?.[l]?.p === e.p) continue;

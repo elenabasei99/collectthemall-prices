@@ -1,4 +1,4 @@
 {
-  "_help": "Explicit Cardmarket product for a printing, checked by hand on Cardmarket. Pins beat every other evidence and change nothing else. Format: \"<pid>\": { \"en\": <idProduct>, \"ja\": <idProduct>, \"note\": \"how it was checked\", \"verified\": \"YYYY-MM-DD\" }. Either language may be left out.",
+  "_help": "Explicit Cardmarket product for a printing, checked by hand on Cardmarket. Pins beat every other evidence and change nothing else. Format: \"<pid>\": { \"en\": <idProduct>, \"ja\": <idProduct>, \"note\": \"how it was checked\", \"verified\": \"YYYY-MM-DD\", \"by\": \"owner\", \"method\": \"artwork\" }; by, method and verified are kept on the link (`pv`) and in the permanent ledger. Either language may be left out.",
   "pins": {}
 }

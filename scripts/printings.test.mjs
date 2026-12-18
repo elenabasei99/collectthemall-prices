@@ -490,3 +490,18 @@ test('own products fall back to another expansion of the same release when the m
   assert.deepEqual(L.own('EB04-045', 'en'), [204]);
   assert.deepEqual(L.own('EB04-099', 'en'), []);
 });
+
+test('a pin keeps who checked it and how, on the link and in the permanent ledger; pinned links are checked against today\'s prices too (reported, never changed)', () => {
+  const pin = { en: 41, by: 'owner', method: 'artwork', verified: '2026-12-18', note: 'x' };
+  const day1 = run({ ...BASE(), pins: { [TROPHY]: pin } });
+  assert.deepEqual(P(day1.file, TROPHY).en.pv, { by: 'owner', method: 'artwork', on: '2026-12-18' });
+  assert.deepEqual(day1.history.links[TROPHY].en[0].pv, { by: 'owner', method: 'artwork', on: '2026-12-18' });
+  // a pin without provenance fields has no pv
+  assert.equal(P(run({ ...BASE(), pins: { [TROPHY]: { en: 41, note: 'checked' } } }).file, TROPHY).en.pv, undefined);
+  // two printings of one code and set, USD clearly ordered one way and the pinned products' EUR the other: reported with pinned: true, links unchanged
+  const links = { a: { img: 'X-001', cat: 'standard', usd: 2, en: { p: 1, q: 'confirmed', m: 'pin' } }, b: { img: 'X-001_p1', cat: 'alternate', usd: 4, en: { p: 2, q: 'confirmed', m: 'pin' } } };
+  const found = contradictions(links, (id) => ({ 1: 4, 2: 2 })[id]);
+  assert.deepEqual(found.map((c) => [c.kind, c.pinned]), [['order', true]]);
+  // two structure-confirmed (sole) links are still not second-guessed
+  assert.deepEqual(contradictions({ a: { ...links.a, en: { p: 1, q: 'confirmed', m: 'sole' } }, b: { ...links.b, en: { p: 2, q: 'confirmed', m: 'sole' } } }, (id) => ({ 1: 4, 2: 2 })[id]), []);
+});
