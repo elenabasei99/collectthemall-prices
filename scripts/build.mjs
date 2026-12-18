@@ -367,7 +367,8 @@ async function main() {
   // one id for everything this run writes (files carry it so a mix of two builds can be told); the run's number only on GitHub
   const BUILD_ID = `${BUILT.replace(/[-:.TZ]/g, '')}-${process.env.GITHUB_RUN_ID ?? 'local'}`;
   // when each source's own data is from, published in meta.json: a source that failed is absent or older than the build
-  const sources = {};
+  // every source is listed from the start: one that is not read today stays null, so the app can tell "not read" from "not reported"
+  const sources = Object.fromEntries(['cardmarketOnePiece', 'cardmarketPokemon', 'tcgplayer', 'tcgdex', 'optcg', 'ecb'].map((k) => [k, null]));
   // What each part of today's build did, published in meta.json (anyone can read it) and, on GitHub, as warnings on
   // the run's page: a part that can't be rebuilt keeps yesterday's files without failing the whole run.
   const parts = {};
