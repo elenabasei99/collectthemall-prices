@@ -64,7 +64,8 @@ export const parsePid = (pid) => { const [, family, id, slug = ''] = pid.split('
 export const finishOf = (type) => (FINISHES.includes(type) ? type : 'unknown');
 const hasFirstEd = (v) => v.stamps.includes('1st-edition');
 /** What two combinations must share to differ only by a Cardmarket filter: everything but the 1st edition stamp (and the finish: reverse is a filter, the others are not told apart by Cardmarket). */
-const coreOf = (v) => slugOf({ ...v, stamps: v.stamps.filter((s) => s !== '1st-edition') });
+// a print that is the reverse of another (pokemonReversePrints.json) has that print's core: the two differ by a filter, not by a print
+const coreOf = (v) => (v.reverseOf !== undefined ? v.reverseOf : slugOf({ ...v, stamps: v.stamps.filter((s) => s !== '1st-edition') }));
 /** Notes that do not make a card need an entry. */
 const INFO = ['no-reverse-price', 'finishes-share-product', 'legacy-corrected-product', 'legacy-removed-product', 'legacy-added-product', 'finish-corrected'];
 
@@ -94,7 +95,8 @@ export function unpackIds(packed) {
  * card: { id, name, variants, flags }, legacy: the card's published price row (or undefined), previous: yesterday's entry,
  * lookups: { product(id) → { name } | undefined, price(id) → { n, h } | undefined }. Returns { status, entry?, flags }.
  */
-export function buildCard(family, card, legacy, previous, lookups, pins = {}, aliasPrev = {}, fixes = []) {
+export function buildCard(family, card, legacy, previous, lookups, pins = {}, aliasPrev = {}, fixes = [], rules = {}) {
+  const { reverses = [], merges = [] } = rules;
   if (!card.variants.length) return { status: card.flags?.length ? 'finishes' : 'none', flags: [] };
   const flags = [];
   // reviewed finish corrections (pokemonPrintingFinishes.json), each confirmed by this card's own price row
@@ -110,6 +112,21 @@ export function buildCard(family, card, legacy, previous, lookups, pins = {}, al
     }
     // the frozen link moves with the finish (also when TCGdex corrects itself): same product, same price column
     if (was[fix.from] && !was[fix.to] && card.variants.some(is(fix.to)) && !card.variants.some(is(fix.from))) aliasPrev = { ...aliasPrev, [`${fix.print}|${fix.to}`]: was[fix.from] };
+  }
+  // reviewed reverse prints (pokemonReversePrints.json): in these sets the set-stamp (or Energy) print IS the reverse holo of the plain print.
+  // One TCGdex types Reverse already is only linked to the plain print's product; one it types Normal or Holo is retyped, and only when the
+  // card's own price row lists a reverse and the plain print exists (never from the rule alone). The print id (its slug) never changes.
+  const rule = reverses.find((r) => r.family === family && r.sets.includes(card.set) && !r.except?.includes(card.id));
+  if (rule) {
+    const hasPlain = card.variants.some((v) => slugOf(v) === ''), row = legacy?.[6] ?? '';
+    const plainCm = card.variants.find((v) => !v.stamps.length && v.cm)?.cm ?? card.cmCard ?? null;
+    card = { ...card, variants: card.variants.map((v) => {
+      if (!rule.prints.includes(slugOf(v)) || !hasPlain) return v;
+      if (finishOf(v.type) === 'reverse') return { ...v, reverseOf: '' };
+      if (row.includes('r') && (v.type === 'normal' || v.type === 'holo')) { flags.push('reverse-retyped'); return { ...v, type: 'reverse', cm: v.cm ?? plainCm, reverseOf: '' }; }
+      flags.push('reverse-rule-unconfirmed');
+      return v;
+    }) };
   }
   // combinations of print and finish, as TCGdex lists them (one listed twice with the same product is one)
   const combos = new Map();
@@ -153,7 +170,7 @@ export function buildCard(family, card, legacy, previous, lookups, pins = {}, al
     if (c.cm != null) {
       const group = byProduct.get(c.cm), prod = lookups.product(c.cm), price = lookups.price(c.cm) ?? {};
       // a reverse finish on its print's own product is that product's holo column; on a product of its own the evidence decides
-      if (c.finish === 'reverse' && group.some((o) => o.slug === c.slug && o.finish !== 'reverse')) { link.col = 'h'; link.flt.push('reverse'); if (!price.h) flags.push('no-reverse-price'); }
+      if (c.finish === 'reverse' && group.some((o) => o.slug === (c.reverseOf ?? c.slug) && o.finish !== 'reverse')) { link.col = 'h'; link.flt.push('reverse'); if (!price.h) flags.push('no-reverse-price'); }
       else if (price.n && !price.h) link.col = 'n';
       else if (price.h && !price.n) link.col = 'h';
       else if (price.n && price.h) { if (c.finish === 'reverse') link.v = [price.n, price.h]; else link.col = 'n'; }
@@ -176,13 +193,28 @@ export function buildCard(family, card, legacy, previous, lookups, pins = {}, al
     e.f[c.finish] = out;
     prints.set(c.slug, e);
   }
+  // reviewed merges (pokemonPrintingMerges.json): one card TCGdex lists twice (a plain print and a Gold one). The dropped print goes only if
+  // the kept one offers each of its finishes and names its products; the kept print then takes over its confirmed link. Nothing else on the card changes.
+  const kept = new Map();
+  for (const m of merges.filter((x) => x.family === family && x.card === card.id)) {
+    const drop = prints.get(m.drop), keep = prints.get(m.keep);
+    if (!drop) continue; // already consolidated upstream
+    const same = (l) => l.cm == null || Object.values(keep?.f ?? {}).some((k) => k.cm === l.cm);
+    if (!keep || !Object.keys(drop.f).every((fin) => keep.f[fin]) || !Object.values(drop.f).every(same)) { flags.push('merge-refused'); continue; }
+    for (const [fin, l] of Object.entries(drop.f)) {
+      const k = keep.f[fin];
+      if (k.cm == null || (k.q === 'conflict' && k.cm === l.cm)) keep.f[fin] = { ...l };
+    }
+    prints.delete(m.drop); kept.set(m.drop, m.keep);
+    flags.push('merged');
+  }
   const p = [...prints.values()];
   // no entry needed: one print without subtype, stamp, foil or size, every finish on one product (or none), nothing to report
   const products = new Set(list.map((c) => c.cm).filter((x) => x != null));
   // an untyped variant (finish unknown) is never `single`: its finish is not documented, so it is listed as unknown
   if (p.length === 1 && p[0].x === '' && products.size <= 1 && list.every((c) => c.finish !== 'unknown') && !flags.some((f) => !INFO.includes(f))) return { status: 'single', flags };
   const entry = { p };
-  if (first) entry.lg = slugOf(first);
+  if (first) entry.lg = kept.get(slugOf(first)) ?? slugOf(first);
   // legacy "firstEdition": the print carrying the 1st edition stamp, with its finish, or ambiguous; the stamp stays on the print
   const fe = p.filter((e) => e.st?.includes('1st-edition'));
   if (fe.length === 1) { const finishes = Object.keys(fe[0].f); entry.fe = { x: fe[0].x, f: finishes.length === 1 ? finishes[0] : null }; }
@@ -198,7 +230,7 @@ export function buildCard(family, card, legacy, previous, lookups, pins = {}, al
  * previous: yesterday's file (or null); aliases: { oldPid: newPid } (reviewed); pins: { pid: { finish: { cm, col? } } };
  * lookups as in buildCard; today / updated: dates. Returns { file, report }; `report.pidCollisions` must be empty.
  */
-export function buildPokemonPrintings({ families, previous = null, aliases = {}, pins = {}, finishes = [], lookups, today, updated, built = updated }) {
+export function buildPokemonPrintings({ families, previous = null, aliases = {}, pins = {}, finishes = [], reverses = [], merges = [], lookups, today, updated, built = updated }) {
   // `build` ties the file to the product price file published with it; `check` is its own manifest (see `manifestOf`), filled in at the end
   const file = { version: PRINTINGS_VERSION, updated, build: built, families: {}, prints: {} };
   const report = { counts: {}, flags: {}, flagged: {}, pidCollisions: [], aliasesApplied: [], suggestedAliases: [], gone: [], legacyMismatch: [], firstEdition: { mapped: 0, ambiguous: 0, noStamp: 0 } };
@@ -219,7 +251,7 @@ export function buildPokemonPrintings({ families, previous = null, aliases = {},
         report.aliasesApplied.push([oldPid, newPid]);
       }
       const row = legacy[card.id];
-      const { status, entry, flags } = buildCard(family, card, row, previous?.prints?.[key], lookups, pins, aliasPrev, finishes);
+      const { status, entry, flags } = buildCard(family, card, row, previous?.prints?.[key], lookups, pins, aliasPrev, finishes, { reverses, merges });
       counts[status]++;
       (sets[card.set] ??= { s: [], l: [], f: [], n: [] })[STATUS_KEY[status]].push(card.localId);
       for (const f of new Set(flags)) { report.flags[f] = (report.flags[f] ?? 0) + 1; (report.flagged[f] ??= []).push(key); }
@@ -247,6 +279,11 @@ export function buildPokemonPrintings({ families, previous = null, aliases = {},
       // a print that appeared on the same card may be its rename: suggested for review, never applied
       for (const n of file.prints[key].p) if (!n.gone && !old.p.some((o) => o.x === n.x)) report.suggestedAliases.push([pidOf(family, id, e.x), pidOf(family, id, n.x)]);
     }
+  }
+  // retired print ids stay in the file for good (the app also ships them): a saved card keeps the id it was given. Each must lead to a live print.
+  if (Object.keys(aliases).length) {
+    file.aliases = { ...aliases };
+    report.aliasesBroken = Object.entries(aliases).filter(([, to]) => { const { family, id, slug } = parsePid(to); return !file.prints[cardKey(family, id)]?.p.some((e) => e.x === slug && !e.gone); });
   }
   file.check = manifestOf(file);
   return { file, report };

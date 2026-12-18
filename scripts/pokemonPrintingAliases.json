@@ -1,4 +1,15 @@
 {
-  "_help": "Reviewed renames: \"<old pid>\": \"<new pid>\" (pk1:<family>:<card id>[:<print>]), when TCGdex renames a subtype, stamp or foil. The new print inherits the old one's frozen links. The build lists candidates in its report but never applies one itself.",
-  "aliases": {}
+  "_help": "Reviewed renames: \"<old pid>\": \"<new pid>\" (pk1:<family>:<card id>[:<print>]), when TCGdex renames a subtype, stamp or foil. The new print inherits the old one's frozen links. The build lists candidates in its report but never applies one itself. Permanent: the build writes every alias into the printings file (`aliases`) and the app ships a copy (src/data/fixtures/pokemonPidAliases.json), so a saved card keeps the id it was given. Each target must be a live print (the build reports `aliasesBroken`).",
+  "aliases": {
+    "pk1:en:sv03.5-205": "pk1:en:sv03.5-205:..gold",
+    "pk1:en:sv03.5-206": "pk1:en:sv03.5-206:..gold",
+    "pk1:en:sv03.5-207": "pk1:en:sv03.5-207:..gold",
+    "pk1:en:sv06.5-095": "pk1:en:sv06.5-095:..gold",
+    "pk1:en:sv06.5-096": "pk1:en:sv06.5-096:..gold",
+    "pk1:en:sv06.5-097": "pk1:en:sv06.5-097:..gold",
+    "pk1:en:sv06.5-098": "pk1:en:sv06.5-098:..gold",
+    "pk1:en:sv06.5-099": "pk1:en:sv06.5-099:..gold",
+    "pk1:en:swsh10tg-TG29": "pk1:en:swsh10tg-TG29:..gold",
+    "pk1:en:swsh10tg-TG30": "pk1:en:swsh10tg-TG30:..gold"
+  }
 }

@@ -1,0 +1,105 @@
+{
+  "_help": "Reviewed merges: { family, card, keep, drop, checked, sources }. TCGdex lists the card twice, a plain print and a Gold one, which are one physical card (Gold is a characteristic of the numbered card, not a printing beside it). The dropped print leaves the file (it is carried as `gone`, and its id is a permanent alias of the kept one in pokemonPrintingAliases.json) only if the kept print offers each of its finishes and names its products; the kept print takes over its confirmed link. Other prints of the card (metal, jumbo) are never touched.",
+  "merges": [
+    {
+      "family": "en",
+      "card": "sv03.5-205",
+      "keep": "..gold",
+      "drop": "",
+      "checked": "2026-12-18",
+      "sources": [
+        "TCGdex 53ef0d2f: the plain and gold holo share one Cardmarket product; the gold metal and the gold jumbo are different prints and stay"
+      ]
+    },
+    {
+      "family": "en",
+      "card": "sv03.5-206",
+      "keep": "..gold",
+      "drop": "",
+      "checked": "2026-12-18",
+      "sources": [
+        "TCGdex 53ef0d2f: the plain and gold variants share one Cardmarket product (one card listed twice)"
+      ]
+    },
+    {
+      "family": "en",
+      "card": "sv03.5-207",
+      "keep": "..gold",
+      "drop": "",
+      "checked": "2026-12-18",
+      "sources": [
+        "TCGdex 53ef0d2f: the plain and gold variants share one Cardmarket product (one card listed twice)"
+      ]
+    },
+    {
+      "family": "en",
+      "card": "sv06.5-095",
+      "keep": "..gold",
+      "drop": "",
+      "checked": "2026-12-18",
+      "sources": [
+        "TCGdex 53ef0d2f: the plain variant carries only a TCGplayer id and the gold variant only the Cardmarket id (one card listed once per marketplace)"
+      ]
+    },
+    {
+      "family": "en",
+      "card": "sv06.5-096",
+      "keep": "..gold",
+      "drop": "",
+      "checked": "2026-12-18",
+      "sources": [
+        "TCGdex 53ef0d2f: the plain variant carries only a TCGplayer id and the gold variant only the Cardmarket id (one card listed once per marketplace)"
+      ]
+    },
+    {
+      "family": "en",
+      "card": "sv06.5-097",
+      "keep": "..gold",
+      "drop": "",
+      "checked": "2026-12-18",
+      "sources": [
+        "TCGdex 53ef0d2f: the plain variant carries only a TCGplayer id and the gold variant only the Cardmarket id (one card listed once per marketplace)"
+      ]
+    },
+    {
+      "family": "en",
+      "card": "sv06.5-098",
+      "keep": "..gold",
+      "drop": "",
+      "checked": "2026-12-18",
+      "sources": [
+        "TCGdex 53ef0d2f: the plain variant carries only a TCGplayer id and the gold variant only the Cardmarket id (one card listed once per marketplace)"
+      ]
+    },
+    {
+      "family": "en",
+      "card": "sv06.5-099",
+      "keep": "..gold",
+      "drop": "",
+      "checked": "2026-12-18",
+      "sources": [
+        "TCGdex 53ef0d2f: the plain variant carries only a TCGplayer id and the gold variant only the Cardmarket id (one card listed once per marketplace)"
+      ]
+    },
+    {
+      "family": "en",
+      "card": "swsh10tg-TG29",
+      "keep": "..gold",
+      "drop": "",
+      "checked": "2026-12-18",
+      "sources": [
+        "TCGdex 53ef0d2f: the plain variant carries only a TCGplayer id and the gold variant only the Cardmarket id (one card listed once per marketplace)"
+      ]
+    },
+    {
+      "family": "en",
+      "card": "swsh10tg-TG30",
+      "keep": "..gold",
+      "drop": "",
+      "checked": "2026-12-18",
+      "sources": [
+        "TCGdex 53ef0d2f: the plain variant carries only a TCGplayer id and the gold variant only the Cardmarket id (one card listed once per marketplace)"
+      ]
+    }
+  ]
+}

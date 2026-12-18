@@ -321,3 +321,93 @@ test('a reviewed finish correction keeps the print id and the link, needs the ca
   const other = build([stamped('xy1-001')], { 'xy1-001': row(5, 'h') }, { finishes });
   assert.deepEqual(Object.keys(print(other.file, 'xy1-001').f), ['normal']);
 });
+
+/* ------------------------------------------------------------------ Phase 2D-3A: reverse prints and merges */
+import { readFileSync } from 'node:fs';
+const RULES = { reverses: [{ family: 'en', sets: ['ex8', 'ex11'], prints: ['.set-logo'], except: ['ex11-9'] }], merges: [{ family: 'en', card: 'sv06.5-095', keep: '..gold', drop: '' }, { family: 'en', card: 'sv03.5-205', keep: '..gold', drop: '' }] };
+const one = (c, legacy, rules = RULES) => buildCard('en', c, legacy, undefined, lookups, {}, {}, [], rules);
+const printOf = (e, x) => e.entry.p.find((p) => p.x === x);
+
+test('EX set-stamp print typed Holo is retyped Reverse, on the plain print\'s product and its reverse column; the print id is unchanged', () => {
+  const c = card('ex11-1', 'Bulbasaur', [v('holo', 733596), v('holo', null, { stamps: ['set-logo'] })]);
+  const r = one(c, row(733596, 'hr'));
+  assert.deepEqual(r.entry.p.map((p) => p.x), ['', '.set-logo']);
+  assert.deepEqual(printOf(r, '.set-logo').f, { reverse: { cm: 733596, col: 'h', flt: ['reverse'], q: 'confirmed' } });
+  assert.deepEqual(printOf(r, '').f.holo, { cm: 733596, col: 'n', flt: [], q: 'confirmed' });
+  assert.ok(r.flags.includes('reverse-retyped'));
+  const n = one(card('ex11-2', 'Bulbasaur', [v('normal', 733596), v('normal', null, { stamps: ['set-logo'] })]), row(733596, 'nr'));
+  assert.equal(printOf(n, '.set-logo').f.reverse.q, 'confirmed');
+  assert.equal(printOf(n, '').f.normal.col, 'n');
+});
+
+test('one TCGdex already types Reverse gets the reverse column instead of a conflict; outside the rule\'s sets nothing changes', () => {
+  const vars = [v('holo', 733596), v('reverse', 733596, { stamps: ['set-logo'] })];
+  const covered = one(card('ex8-1', 'Bulbasaur', vars), row(733596, 'hr'));
+  assert.deepEqual(printOf(covered, '.set-logo').f.reverse, { cm: 733596, col: 'h', flt: ['reverse'], q: 'confirmed' });
+  assert.ok(!covered.flags.includes('reverse-retyped'));
+  const other = one(card('sv99-1', 'Bulbasaur', vars), row(733596, 'hr'));
+  assert.equal(printOf(other, '.set-logo').f.reverse.q, 'conflict');
+  assert.deepEqual(printOf(other, '.set-logo').f.reverse.v, [0.19, 0.42]);
+});
+
+test('the rule needs the card\'s own price row to list a reverse, the plain print, the exact print, and no exception', () => {
+  const stamped = [v('holo', 733596), v('holo', null, { stamps: ['set-logo'] })];
+  const noRow = one(card('ex11-3', 'Bulbasaur', stamped), row(733596, 'h'));
+  assert.equal(printOf(noRow, '.set-logo').f.holo.q, 'none'); // left as TCGdex has it
+  assert.ok(noRow.flags.includes('reverse-rule-unconfirmed'));
+  const other = one(card('ex11-4', 'Bulbasaur', [v('holo', 733596), v('holo', null, { stamps: ['set-logo', 'staff'] })]), row(733596, 'hr'));
+  assert.ok(printOf(other, '.set-logo+staff').f.holo && !printOf(other, '.set-logo+staff').f.reverse); // a prerelease or staff stamp is another print
+  const except = one(card('ex11-9', 'Bulbasaur', stamped), row(733596, 'hr'));
+  assert.ok(printOf(except, '.set-logo').f.holo);
+  const noPlain = one(card('ex11-5', 'Bulbasaur', [v('holo', null, { stamps: ['set-logo'] })]), row(733596, 'hr'));
+  assert.ok(printOf(noPlain, '.set-logo').f.holo);
+});
+
+test('a card TCGdex lists twice, plain and Gold, becomes one print; the kept print takes the confirmed link; metal and jumbo stay', () => {
+  const split = one(card('sv06.5-095', 'Bulbasaur', [v('holo', null), v('holo', 733596, { foil: 'gold' })]), row(733596, 'h'));
+  assert.deepEqual(split.entry.p.map((p) => p.x), ['..gold']);
+  assert.equal(split.entry.lg, '..gold');
+  assert.equal(split.entry.p[0].f.holo.q, 'confirmed');
+  assert.ok(split.flags.includes('merged'));
+  const mew = card('sv03.5-205', 'Bulbasaur', [v('holo', 733596), v('holo', 733596, { foil: 'gold' }), v('metal', 733596, { foil: 'gold' }), v('holo', 720365, { foil: 'gold', size: 'jumbo' })]);
+  const r = one(mew, row(733596, 'h'));
+  assert.deepEqual(r.entry.p.map((p) => p.x), ['..gold', '..gold.jumbo']);
+  assert.equal(printOf(r, '..gold').f.holo.q, 'confirmed'); // was a conflict beside the plain print
+  assert.equal(printOf(r, '..gold').f.metal.q, 'conflict'); // a metal card is not priced at the holo's product
+  assert.ok(printOf(r, '..gold.jumbo').f.holo);
+});
+
+test('a merge is refused (both prints stay) when the kept print lacks a finish or names another product; consolidated upstream is no error', () => {
+  const lacks = one(card('sv06.5-095', 'Bulbasaur', [v('normal', null), v('holo', 733596, { foil: 'gold' })]), row(733596, 'h'));
+  assert.deepEqual(lacks.entry.p.map((p) => p.x).sort(), ['', '..gold']);
+  assert.ok(lacks.flags.includes('merge-refused'));
+  const differs = one(card('sv06.5-095', 'Bulbasaur', [v('holo', 720365), v('holo', 733596, { foil: 'gold' })]), row(720365, 'h')); // the row prices the plain print's own product
+  assert.deepEqual(differs.entry.p.map((p) => p.x).sort(), ['', '..gold']);
+  const done = one(card('sv06.5-095', 'Bulbasaur', [v('holo', 733596, { foil: 'gold' })]), row(733596, 'h'));
+  assert.deepEqual(done.entry.p.map((p) => p.x), ['..gold']);
+  assert.ok(!done.flags.includes('merge-refused') && !done.flags.includes('merged'));
+});
+
+test('aliases are written into the file for good; the dropped print is carried as gone; a target that is not a live print is reported', () => {
+  const cards = [card('sv06.5-095', 'Bulbasaur', [v('holo', null), v('holo', 733596, { foil: 'gold' })])];
+  const aliases = { 'pk1:en:sv06.5-095': 'pk1:en:sv06.5-095:..gold', 'pk1:en:sv06.5-096': 'pk1:en:sv06.5-096:..gold' };
+  const first = build(cards, { 'sv06.5-095': row(733596, 'h') }, { aliases, merges: RULES.merges });
+  assert.deepEqual(first.file.aliases, aliases);
+  assert.deepEqual(first.report.aliasesBroken.map(([from]) => from), ['pk1:en:sv06.5-096']);
+  const prev = build([card('sv06.5-095', 'Bulbasaur', [v('holo', null), v('holo', 733596, { foil: 'gold' })])], { 'sv06.5-095': row(733596, 'h') }).file;
+  const next = build(cards, { 'sv06.5-095': row(733596, 'h') }, { aliases, merges: RULES.merges, previous: prev, today: '2026-12-16', updated: '2026-12-16' });
+  const e = next.file.prints['en:sv06.5-095'];
+  assert.deepEqual(e.p.map((p) => [p.x, !!p.gone]), [['..gold', false], ['', true]]);
+  assert.deepEqual(next.file.aliases, aliases);
+  assert.deepEqual(build(cards, { 'sv06.5-095': row(733596, 'h') }, { aliases, merges: RULES.merges, previous: next.file, today: '2026-12-17', updated: '2026-12-17' }).file.prints['en:sv06.5-095'].p.map((p) => p.x), ['..gold', '']); // stable the day after
+});
+
+test('the reviewed rule files agree: every merge has its alias, every alias leads to its kept print, every rule names its sources', () => {
+  const read = (f) => JSON.parse(readFileSync(new URL(`./${f}`, import.meta.url), 'utf8'));
+  const { merges } = read('pokemonPrintingMerges.json'), { aliases } = read('pokemonPrintingAliases.json'), { rules } = read('pokemonReversePrints.json');
+  assert.equal(merges.length, 10);
+  assert.deepEqual(Object.fromEntries(merges.map((m) => [pidOf(m.family, m.card, m.drop), pidOf(m.family, m.card, m.keep)])), aliases);
+  for (const x of [...merges, ...rules]) assert.ok(x.sources?.length && x.checked, 'sourced and dated');
+  assert.deepEqual(rules.flatMap((r) => r.sets).sort(), ['ex10', 'ex11', 'ex12', 'ex13', 'ex14', 'ex15', 'ex16', 'ex5', 'ex6', 'ex7', 'ex8', 'ex9']);
+  // the app ships a copy of the aliases (src/data/fixtures/pokemonPidAliases.json): this is the one to copy from
+});

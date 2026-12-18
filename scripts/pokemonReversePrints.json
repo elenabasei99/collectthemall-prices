@@ -1,0 +1,45 @@
+{
+  "_help": "Reviewed reverse prints: { family, sets, prints, except?, checked, sources }. In these sets the print named is the REVERSE HOLO of the card's plain print (a finish, not another print): it is linked to the plain print's product and its reverse price column, and where TCGdex types it Normal or Holo it is retyped Reverse, only when the card's own price row lists a reverse and a plain print exists. Print ids never change. `except`: card ids the rule does not speak for.",
+  "rules": [
+    {
+      "family": "en",
+      "sets": [
+        "ex7",
+        "ex8",
+        "ex9",
+        "ex10",
+        "ex11",
+        "ex12",
+        "ex13",
+        "ex14",
+        "ex15",
+        "ex16"
+      ],
+      "prints": [
+        ".set-logo"
+      ],
+      "except": [],
+      "checked": "2026-12-18",
+      "sources": [
+        "https://insights.collexy.com/database-insight-holofoil-overview-ex-series-era/ (read word for word 2026-12-17: from EX Team Rocket Returns to EX Power Keepers the Reverse Holofoil carries the set name stamped in the bottom right corner of the art box; EX Hidden Legends and EX FireRed & LeafGreen use the Energy pattern)",
+        "TCGdex 53ef0d2f: ex7 to ex10 already type the set-logo print Reverse; in ex11 to ex16 all 555 are typed Normal (469) or Holo (86) and each of those cards' price rows lists a reverse with no reverse print (1 to 1, no exception found)"
+      ]
+    },
+    {
+      "family": "en",
+      "sets": [
+        "ex5",
+        "ex6"
+      ],
+      "prints": [
+        "..energy"
+      ],
+      "except": [],
+      "checked": "2026-12-18",
+      "sources": [
+        "https://insights.collexy.com/database-insight-holofoil-overview-ex-series-era/ (read word for word 2026-12-17: from EX Team Rocket Returns to EX Power Keepers the Reverse Holofoil carries the set name stamped in the bottom right corner of the art box; EX Hidden Legends and EX FireRed & LeafGreen use the Energy pattern)",
+        "TCGdex 53ef0d2f: the Energy print is already typed Reverse"
+      ]
+    }
+  ]
+}
