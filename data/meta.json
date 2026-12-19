@@ -1,0 +1,241 @@
+{
+  "format": 2,
+  "buildId": "20261219075154465-50461992222",
+  "published": "2026-12-19T07:52:40.027Z",
+  "sources": {
+    "cardmarketOnePiece": "2026-12-19T02:44:40+0100",
+    "cardmarketPokemon": "2026-12-19T02:44:36+0100",
+    "tcgplayer": "2026-12-18T20:04:47+0000",
+    "tcgdex": "2026-12-19T07:51:54.465Z",
+    "optcg": "2026-12-19T07:51:54.465Z",
+    "ecb": "2026-12-18"
+  },
+  "sourceDates": {
+    "tcgdexCommit": "2026-12-18T22:01:35Z"
+  },
+  "datasets": {
+    "onepiece": {
+      "coherent": true,
+      "ids": {
+        "onepiece.json": "20261219075154465-50461992222",
+        "onepiece-printings.json": "20261219075154465-50461992222"
+      }
+    },
+    "pokemon": {
+      "coherent": true,
+      "ids": {
+        "pokemon/pokemon-printings.json": "20261219075154465-50461992222",
+        "pokemon/pokemon-printing-prices.json": "20261219075154465-50461992222",
+        "pokemon/pokemon-evidence.json": "20261219075154465-50461992222",
+        "pokemon/tcgdex-en.json": "20261219075154465-50461992222",
+        "pokemon/tcgdex-asia.json": "20261219075154465-50461992222"
+      }
+    }
+  },
+  "updated": "2026-12-19T02:44:40+0100",
+  "built": "2026-12-19T07:51:54.465Z",
+  "onepieceCards": 3052,
+  "reprintVersions": 908,
+  "sealedProducts": 4044,
+  "allPartsUpdated": true,
+  "parts": {
+    "One Piece reprints": {
+      "ok": true,
+      "versions": 1537,
+      "sets": 60,
+      "unmatchedCodes": 13
+    },
+    "One Piece pictures": {
+      "ok": true,
+      "fixed": 33
+    },
+    "One Piece special versions": {
+      "ok": true,
+      "versions": 4169,
+      "codes": 2232
+    },
+    "One Piece corrections": {
+      "ok": true,
+      "today": 9
+    },
+    "One Piece printings": {
+      "ok": true,
+      "marketMismatch": 0,
+      "printings": 5613,
+      "coverage": {
+        "en": {
+          "standard": {
+            "estimated": 642,
+            "confirmed": 2076,
+            "unmatched": 93
+          },
+          "alternate": {
+            "estimated": 733,
+            "confirmed": 36,
+            "unmatched": 23
+          },
+          "reprint": {
+            "confirmed": 321,
+            "unmatched": 607
+          },
+          "promo": {
+            "unmatched": 958,
+            "estimated": 124
+          }
+        },
+        "ja": {
+          "standard": {
+            "estimated": 1870,
+            "unmatched": 941
+          },
+          "alternate": {
+            "estimated": 443,
+            "unmatched": 349
+          },
+          "reprint": {
+            "estimated": 206,
+            "unmatched": 722
+          },
+          "promo": {
+            "unmatched": 956,
+            "estimated": 126
+          }
+        },
+        "as": {
+          "standard": {
+            "estimated": 802,
+            "unmatched": 54
+          },
+          "alternate": {
+            "estimated": 244,
+            "unmatched": 54
+          },
+          "reprint": {
+            "estimated": 75,
+            "unmatched": 30
+          },
+          "promo": {
+            "estimated": 19,
+            "unmatched": 31
+          }
+        }
+      },
+      "new": 0,
+      "gone": 0,
+      "contradictions": 10,
+      "restored": 0,
+      "collisions": 0,
+      "bytes": 1619306
+    },
+    "Japanese Pokémon catalogue": {
+      "ok": true,
+      "unlinked": {
+        "bundle": 3,
+        "pokemon": 13,
+        "cardType": 11,
+        "byHand": 1
+      },
+      "unproven": 1884,
+      "cards": 28258,
+      "cardmarket": 23240,
+      "tcgplayerOnly": 3783,
+      "tcgplayerTypes": {
+        "m": 2690,
+        "d": 1093,
+        "l": 0
+      }
+    },
+    "English pictures": {
+      "ok": true,
+      "found": 1580,
+      "missing": 1788
+    },
+    "Pokémon prices (en)": {
+      "ok": true,
+      "cards": 21530,
+      "productsAdded": 716,
+      "productsChanged": 1076,
+      "productsRemoved": 50
+    },
+    "Pokémon prices (asia)": {
+      "ok": true,
+      "cards": 13589,
+      "productsAdded": 18,
+      "productsChanged": 178,
+      "productsRemoved": 0
+    },
+    "Japanese unconfirmed prices": {
+      "ok": true,
+      "listings": 1884,
+      "tcgdex": 432
+    },
+    "Pokémon printings": {
+      "ok": true,
+      "listed": 7096,
+      "counts": {
+        "en": {
+          "cards": 24021,
+          "single": 11860,
+          "listed": 4702,
+          "finishes": 296,
+          "none": 7163
+        },
+        "ja": {
+          "cards": 18797,
+          "single": 11193,
+          "listed": 2394,
+          "finishes": 0,
+          "none": 5210
+        }
+      },
+      "flags": {
+        "product-name-differs": 85,
+        "shared-product": 351,
+        "legacy-added-product": 180,
+        "legacy-product-unlinked": 28,
+        "legacy-corrected-product": 881,
+        "finishes-share-product": 119,
+        "reverse-retyped": 556,
+        "reverse-rule-unconfirmed": 1,
+        "legacy-removed-product": 32,
+        "product-not-in-catalogue": 2,
+        "no-reverse-price": 3,
+        "finish-corrected": 86,
+        "merged": 10,
+        "finish-two-products": 2
+      },
+      "bytes": 1523888
+    },
+    "Pokémon printing prices": {
+      "ok": true,
+      "products": 8301,
+      "bytes": 365854
+    },
+    "Pokémon evidence": {
+      "ok": true,
+      "cards": 2900,
+      "withOthers": 367,
+      "disagree": 0,
+      "noProduct": 21,
+      "bytes": 79252
+    },
+    "Pokémon cards on Cardmarket only": {
+      "ok": true,
+      "cards": 23813
+    },
+    "Release days": {
+      "ok": true,
+      "pokemon": 221,
+      "japanese": 419,
+      "onepiece": 70
+    },
+    "Cardmarket price guide (One Piece)": {
+      "ok": true,
+      "of": "2026-12-19T02:44:40+0100"
+    },
+    "Cardmarket price guide (Pokémon)": {
+      "ok": true,
+      "of": "2026-12-19T02:44:36+0100"
+    }
+  }
+}
