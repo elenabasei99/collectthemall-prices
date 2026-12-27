@@ -17,6 +17,7 @@ import { buildPrintings, catalogue, productCodes, productLookups, readableHistor
 import { tmpdir } from 'node:os';
 import { classifyExpansion, expansionReport, kindOfClass } from './expansionClass.mjs';
 import { detectCorrections, nextCorrections } from './corrections.mjs';
+import { buildDon, checkDon, checkPins, COLUMNS as DON_COLUMNS } from './onepieceDon.mjs';
 
 const CM = 'https://downloads.s3.cardmarket.com/productCatalog';
 const GAMES = { pokemon: 6, onepiece: 18 };
@@ -441,6 +442,22 @@ async function main() {
   } catch (err) { keptPart('One Piece corrections', err); }
   await writeFile(join(OUT, 'onepiece.json'), JSON.stringify({ updated, built: BUILT, buildId: BUILD_ID, columns: ['idProduct', 'trend', 'avg30', 'low', 'avg7', 'avg1'], cards: onepiece, reprintSets, byId, extras, extraSets: labelsFor(expansionLabels(opSealed.products), Object.values(extras).flat().map((r) => r[2])) }));
   await writeFile(join(OUT, 'sealed.json'), JSON.stringify({ updated, columns: ['idProduct', 'game', 'name', 'category', 'trend', 'avg30', 'low', 'avg7', 'avg1'], products: sealed }));
+  // One Piece DON!! cards (no card code: apart from the card index). A short or odd source keeps yesterday's file untouched.
+  try {
+    let previousDon = null;
+    try { previousDon = JSON.parse(await readFile(join(OUT, 'onepiece-don.json'), 'utf8')); } catch { /* first run */ }
+    const { rows, expansions, report } = buildDon(opSingles.products, opSealed.products, opGuide.priceGuides, priceRow, previousDon);
+    checkDon(report, previousDon);
+    const pins = checkPins(JSON.parse(await readFile(new URL('./donPins.json', import.meta.url), 'utf8')), rows);
+    await writeFile(join(OUT, 'onepiece-don.json'), JSON.stringify({
+      updated, built: BUILT, buildId: BUILD_ID, columns: DON_COLUMNS,
+      // the dates of the Cardmarket files this was read from (`updated` can fall back to another file's date)
+      from: { priceGuide: opGuide.createdAt ?? null, products: opSingles.createdAt ?? null },
+      products: rows, expansions, pins,
+    }));
+    done('One Piece DON!!', report);
+    console.log(`One Piece DON!!: ${report.listed} listed, ${report.priced} priced, ${report.noGuideRow} with no price row, ${report.carried} kept though no longer listed.`);
+  } catch (err) { keptPart('One Piece DON!!', err); }
 
   // One Piece printings (additive: a file of its own, the legacy files above are written as before). Links between a
   // printing and its Cardmarket product are frozen in yesterday's file; pins, aliases and reviews are in the repository.
@@ -740,7 +757,7 @@ async function main() {
     format: 2, buildId: BUILD_ID, published: new Date().toISOString(), sources, sourceDates: { tcgdexCommit },
     datasets: await coherence(OUT),
     updated, built: BUILT, onepieceCards: Object.keys(onepiece).length, reprintVersions: Object.keys(byId).length,
-    sealedProducts: sealed.length, allPartsUpdated: Object.entries(parts).every(([name, x]) => x.ok || name === 'One Piece printings' || name === 'Pokémon printings' || name === 'Pokémon printing prices' || name === 'Pokémon evidence'), parts, // printings: nothing reads them yet, so their failure must not raise the app's "prices partly old" notice
+    sealedProducts: sealed.length, allPartsUpdated: Object.entries(parts).every(([name, x]) => x.ok || name === 'One Piece printings' || name === 'Pokémon printings' || name === 'Pokémon printing prices' || name === 'Pokémon evidence' || name === 'One Piece DON!!'), parts, // printings: nothing reads them yet, so their failure must not raise the app's "prices partly old" notice
   }, null, 2) + '\n');
   console.log(`Prices of ${updated}: ${Object.keys(onepiece).length} One Piece cards, ${sealed.length} sealed products.`);
 }

@@ -5,6 +5,7 @@
 // then carries yesterday's id: the group is then not coherent, the build says so in meta.json, and the app does not verify from it.
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { FLOOR as DON_FLOOR } from './onepieceDon.mjs';
 
 export const GROUPS = {
   onepiece: ['onepiece.json', 'onepiece-printings.json'],
@@ -49,6 +50,15 @@ export async function verifyDir(dir, { minimums = true } = {}) {
   for (const [name, g] of Object.entries(groups)) {
     // a file of another build, or one from before ids existed, is only acceptable when the build says a part kept yesterday's file
     if (!g.coherent && allParts(meta)) problems.push(`${name}: its files are not all of this build (${Object.entries(g.ids).filter(([, id]) => id !== meta.buildId).map(([f]) => f).join(', ')}) but the build reports every part updated`);
+  }
+  // DON!! prices (3H-2) are not in a group, so snapshots from before them still verify (rollback): checked only when the build says it wrote them
+  if (meta.parts?.['One Piece DON!!']?.ok) {
+    const don = await readJson(dir, 'onepiece-don.json');
+    if (!don) problems.push('onepiece-don.json: the build says it was written but the file is missing');
+    else {
+      if (don.buildId !== meta.buildId) problems.push('onepiece-don.json: not of this build');
+      if (minimums && (don.products ?? []).filter((r) => r[9] !== 0).length < DON_FLOOR.listed) problems.push(`onepiece-don.json: under ${DON_FLOOR.listed} listed products`);
+    }
   }
   const said = (o) => JSON.stringify(Object.fromEntries(Object.entries(o ?? {}).map(([k, v]) => [k, v.coherent])));
   if (meta.datasets && said(meta.datasets) !== said(groups)) problems.push('meta.json describes the files differently from what they are');
