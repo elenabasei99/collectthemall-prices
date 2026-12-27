@@ -66,6 +66,14 @@ test('a product Cardmarket stops listing keeps its identity with no price (never
   assert.equal(next.rows.find((r) => r[0] === 99)[9], 0);
 });
 
+test('a delisted product keeps its expansion label and class when the expansion is gone from today\'s boxes', () => {
+  const previous = { products: [[99, 'DON!! (OP99)', 'asia', 77, 5, 5, 5, 5, 5, 1]], expansions: { 77: { l: 'Old Legends', c: 'asia' } } };
+  const { rows, expansions } = buildDon(singles, nonsingles, guide, priceRow, previous);
+  assert.equal(rows.find((r) => r[0] === 99)[2], 'asia');
+  assert.deepEqual(expansions[77], { l: 'Old Legends', c: 'asia' });
+  assert.equal(buildDon(singles, nonsingles, guide, priceRow).expansions[4].l, null); // no label anywhere: none, not invented
+});
+
 const many = (n, priced) => ({ listed: n, priced, carried: 0, products: n });
 test('a short or shrunken source is refused, a normal day is not', () => {
   assert.throws(() => checkDon(many(FLOOR.listed - 1, 500)), /listed/);

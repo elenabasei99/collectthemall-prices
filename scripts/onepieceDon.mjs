@@ -45,7 +45,11 @@ export function buildDon(singles, nonsingles, guide, priceRow, previous = null) 
   }
   rows.sort((a, b) => a[0] - b[0]);
   const expansions = {};
-  for (const r of rows) expansions[r[3]] ??= { l: labels[r[3]] ?? null, c: classOf(r[3]) };
+  // an expansion whose boxes are gone from today's list (a delisted product's) keeps the label and class it had
+  for (const r of rows) {
+    const was = previous?.expansions?.[r[3]];
+    expansions[r[3]] ??= { l: labels[r[3]] ?? was?.l ?? null, c: boxes.has(r[3]) ? classOf(r[3]) : was?.c ?? classOf(r[3]) };
+  }
   const byClass = {};
   for (const r of rows) byClass[r[2]] = (byClass[r[2]] ?? 0) + 1;
   const priced = rows.filter(usable).length;
