@@ -45,6 +45,6 @@ export async function downloadOnePieceGroups() {
   const { results } = await getJson('https://tcgcsv.com/tcgplayer/68/groups');
   return pool(results, 6, async (g) => {
     const { results: products } = await getJson(`https://tcgcsv.com/tcgplayer/68/${g.groupId}/products`);
-    return { groupId: g.groupId, products };
+    return { groupId: g.groupId, abbreviation: g.abbreviation, products };
   });
 }

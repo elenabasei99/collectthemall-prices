@@ -18,6 +18,7 @@ import { tmpdir } from 'node:os';
 import { classifyExpansion, expansionReport, kindOfClass } from './expansionClass.mjs';
 import { detectCorrections, nextCorrections } from './corrections.mjs';
 import { buildDon, checkDon, checkPins, COLUMNS as DON_COLUMNS } from './onepieceDon.mjs';
+import { checkDonArt, matchDonArt, OFF as DON_ART_OFF } from './onepieceDonArt.mjs';
 
 const CM = 'https://downloads.s3.cardmarket.com/productCatalog';
 const GAMES = { pokemon: 6, onepiece: 18 };
@@ -406,11 +407,14 @@ async function main() {
   if (optcgError || kept.size) keptPart('One Piece reprints', optcgError ?? `OPTCG didn't give: ${[...kept].join(', ')}`);
   else done('One Piece reprints', { versions: report.matched, sets: report.sets, unmatchedCodes: report.unmatched.length });
   console.log(`Reprints: ${report.matched} versions matched in ${report.sets} sets; ${report.unmatched.length} codes left unmatched; kept from yesterday: ${[...kept].join(', ') || 'none'}; sets without a Cardmarket expansion: ${report.noExpansion.join(', ') || 'none'}.`);
+  // TCGplayer's One Piece catalogue, read once: the pictures below and the DON!! candidate pictures further down.
+  const tcgOnePiece = downloadOnePieceGroups();
+  tcgOnePiece.catch(() => { /* handled where it is read */ });
   // OPTCG gives Manga / SP / Super Alternate Art versions the normal card's picture: they take TCGplayer's. Without
   // today's OPTCG sets or TCGplayer, yesterday's file stays.
   try {
     if (optcgError || kept.size) throw new Error('OPTCG sets incomplete today');
-    const images = matchOnePieceImages(available, await downloadOnePieceGroups());
+    const images = matchOnePieceImages(available, await tcgOnePiece);
     await writeFile(join(OUT, 'onepiece-images.json'), JSON.stringify({ updated, base: 'https://tcgplayer-cdn.tcgplayer.com/product/', images }));
     done('One Piece pictures', { fixed: Object.keys(images).length });
     console.log(`One Piece pictures: ${Object.keys(images).length} versions take TCGplayer's picture.`);
@@ -458,6 +462,21 @@ async function main() {
     done('One Piece DON!!', report);
     console.log(`One Piece DON!!: ${report.listed} listed, ${report.priced} priced, ${report.noGuideRow} with no price row, ${report.carried} kept though no longer listed.`);
   } catch (err) { keptPart('One Piece DON!!', err); }
+
+  // Candidate pictures for those products (display only, never a price): reported apart from `parts`, so that a failed
+  // day keeps yesterday's file without marking any price as old or holding back a snapshot.
+  let donArt = { ok: true };
+  try {
+    const { products } = JSON.parse(await readFile(join(OUT, 'onepiece-don.json'), 'utf8'));
+    const art = DON_ART_OFF ? { cards: {}, products: {} } : matchDonArt(products, await tcgOnePiece);
+    if (!DON_ART_OFF) checkDonArt(art);
+    await writeFile(join(OUT, 'onepiece-don-art.json'), JSON.stringify({ updated, built: BUILT, buildId: BUILD_ID, off: DON_ART_OFF, ...art }));
+    donArt = { ok: true, products: Object.keys(art.products).length, pictures: Object.keys(art.cards).length };
+    console.log(`One Piece DON!! pictures: ${donArt.products} products, ${donArt.pictures} pictures${DON_ART_OFF ? ' (switched off)' : ''}.`);
+  } catch (err) {
+    donArt = { ok: false, error: String(err.message ?? err) };
+    console.log(`One Piece DON!! pictures: kept from yesterday (${donArt.error})`);
+  }
 
   // One Piece printings (additive: a file of its own, the legacy files above are written as before). Links between a
   // printing and its Cardmarket product are frozen in yesterday's file; pins, aliases and reviews are in the repository.
@@ -756,6 +775,7 @@ async function main() {
   await writeFile(join(OUT, 'meta.json'), JSON.stringify({
     format: 2, buildId: BUILD_ID, published: new Date().toISOString(), sources, sourceDates: { tcgdexCommit },
     datasets: await coherence(OUT),
+    donArt,
     updated, built: BUILT, onepieceCards: Object.keys(onepiece).length, reprintVersions: Object.keys(byId).length,
     sealedProducts: sealed.length, allPartsUpdated: Object.entries(parts).every(([name, x]) => x.ok || name === 'One Piece printings' || name === 'Pokémon printings' || name === 'Pokémon printing prices' || name === 'Pokémon evidence' || name === 'One Piece DON!!'), parts, // printings: nothing reads them yet, so their failure must not raise the app's "prices partly old" notice
   }, null, 2) + '\n');
