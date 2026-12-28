@@ -47,3 +47,11 @@ test('a character name alone never attaches a picture, and a colour called Gold 
 test('a broken source does not replace the file', () => {
   assert.throws(() => checkDonArt({ cards: {}, products: {} }), /only 0/);
 });
+
+test('prices and order play no part: other prices and shuffled rows and cards give the same pictures', () => {
+  const rows = [row(1, 'DON!! (PRB Ace)'), row(3, 'Don!! (DP01 Corazon)'), row(5, 'Don!! (EB05 - Maid Cafe)'), row(6, 'Don!! (EB05 - Heroines Edition Vol.2)')];
+  const before = matchDonArt(rows, groups);
+  const repriced = [...rows].reverse().map((r, i) => [r[0], r[1], r[2], r[3], 999 - i * 7, i * 100, null, i, 1000 / (i + 1), r[9]]);
+  const reordered = [...groups].reverse().map((g) => group(g.abbreviation, ...[...g.products].reverse()));
+  assert.deepEqual(matchDonArt(repriced, reordered), before);
+});
